@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Lane, Side } from '../types';
 import { LANES, LANE_NAME } from '../engine/context';
-import { MODES, assignLanes, choose, chosen, current, isDone, modeOf, newDraft, picks, replace, taken, undo, type Draft, type ModeId } from '../engine/draft';
+import { MODES, assignLanes, choose, chosen, current, isDone, modeOf, newDraft, other, picks, picksLeft, replace, taken, undo, type Draft, type ModeId } from '../engine/draft';
 import { autoMove, avoid, suggestBans, suggestPicks, type Suggestion } from '../engine/recommend';
 import { useStore } from '../store';
 import { HeroGrid, Icon, Portrait, Reasons, Segments, Sheet, TierTag, laneText, useEngine } from './parts';
 import { metaTable } from '../engine/meta';
+import { safestPicks, whole, winChance, winWith, type SafePick } from '../engine/winrate';
 import { Compare, Report } from './report';
+import { WinBar } from './winbar';
 
 const SIDE: Record<Side, string> = { blue: 'Blue', red: 'Red' };
 
@@ -52,17 +54,38 @@ function SuggestionList({ rows, selected, onPick, label }: { rows: Suggestion[];
     <li key={s.id}><button type="button" aria-pressed={selected === s.id} onClick={() => onPick(s.id)}><Portrait hero={h} size={56} /><span class="sbody"><span class="shead"><strong>{h.name}</strong><TierTag tier={table.get(h.id)?.tier} /><span class="muted">{laneText(h)}</span></span><Reasons items={s.reasons.slice(0, selected === s.id ? 3 : 2)} /></span></button></li>); })}</ol>;
 }
 
+const RISK = { low: 'Low risk', some: 'Some risk', high: 'High risk' };
+/** Safest picks, with the win estimate each one would lead to. Rows link to the hero while it is not your turn. */
+function SafeList({ d, rows, selected, onPick }: { d: Draft; rows: SafePick[]; selected: number | null; onPick?: (id: number) => void }) {
+  const c = useEngine(); const [prefs] = useStore('prefs'); const table = metaTable(c, prefs.rank);
+  const now = whole(winChance(c, d, prefs.rank))[d.mySide];
+  return <ol class="suggestions" aria-label="Safest picks">{rows.map((s) => {
+    const h = c.hero(s.id), on = selected === s.id, after = Math.round(winWith(c, d, d.mySide, s.id, prefs.rank) * 100);
+    const body = <><Portrait hero={h} size={56} /><span class="sbody">
+      <span class="shead"><strong>{h.name}</strong><TierTag tier={table.get(h.id)?.tier} /><span class="muted">{laneText(h)}</span><b class={`after num ${after > now ? 'pos' : ''}`}><span class="sr">Win estimate after this pick: </span>{after}%</b></span>
+      <Reasons items={s.reasons.slice(0, on ? 3 : 2)} />
+      <span class={`risk ${s.risk}`}><b>{RISK[s.risk]}</b>{s.caution && (on || s.risk !== 'low') ? ` ${s.caution.text}` : ''}</span>
+    </span></>;
+    return <li key={s.id}>{onPick ? <button type="button" aria-pressed={on} onClick={() => onPick(s.id)}>{body}</button> : <a href={`#/hero/${s.id}`}>{body}</a>}</li>;
+  })}</ol>;
+}
+
 function Coach({ d, side, kind, selected, onPick }: { d: Draft; side: Side; kind: 'ban' | 'pick'; selected: number | null; onPick: (id: number) => void }) {
   const c = useEngine(); const [prefs] = useStore('prefs'); const [mine, setMine] = useState(false);
   const canFilter = prefs.favourites.length > 0 && kind === 'pick' && side === d.mySide;
   const all = useMemo(() => (kind === 'ban' ? suggestBans : suggestPicks)(c, d, side, prefs.rank, 134), [c, d, side, kind, prefs.rank]);
   const bad = useMemo(() => (kind === 'pick' ? avoid(c, d, side, prefs.rank, 4) : []), [c, d, side, kind, prefs.rank]);
   const rows = (mine && canFilter ? all.filter((s) => prefs.favourites.includes(s.id)) : all).slice(0, 7);
-  const me = side === d.mySide;
+  const me = side === d.mySide, myPick = me && kind === 'pick';
+  const safe = useMemo(() => safestPicks(c, d, d.mySide, prefs.rank, 134), [c, d, prefs.rank]);
+  const safeRows = (mine && canFilter ? safe.filter((s) => prefs.favourites.includes(s.id)) : safe).slice(0, myPick ? 7 : 3);
+  const [note, title] = picks(d, other(d.mySide)).length ? ['Strong into the enemy picks so far, and hard for them to counter later.', 'Safest picks against this team'] : ['The enemy has not picked yet. These are strong and have few open counters.', 'Safest picks for you'];
   return (
     <section>
-      <div class="listhead"><h2>{kind === 'ban' ? (me ? 'Best bans for you' : `Bans ${SIDE[side]} may want`) : me ? 'Best picks for you' : `Picks ${SIDE[side]} may want`}</h2>{canFilter && <button type="button" class="btn small" aria-pressed={mine} onClick={() => setMine(!mine)}><Icon name="star" fill={mine} />My heroes</button>}</div>
-      {rows.length ? <SuggestionList label="Suggestions" rows={rows} selected={selected} onPick={onPick} /> : <p class="empty">None of your saved heroes are still available.</p>}
+      <div class="listhead"><h2>{kind === 'ban' ? (me ? 'Best bans for you' : `Bans ${SIDE[side]} may want`) : me ? title : `Picks ${SIDE[side]} may want`}</h2>{canFilter && <button type="button" class="btn small" aria-pressed={mine} onClick={() => setMine(!mine)}><Icon name="star" fill={mine} />My heroes</button>}</div>
+      {myPick && <p class="muted">{note} The percentage is your win estimate after the pick.</p>}
+      {myPick && safeRows.length ? <SafeList d={d} rows={safeRows} selected={selected} onPick={onPick} /> : rows.length ? <SuggestionList label="Suggestions" rows={rows} selected={selected} onPick={onPick} /> : <p class="empty">None of your saved heroes are still available.</p>}
+      {!myPick && picksLeft(d, d.mySide) > 0 && <><div class="listhead"><h2>{title}</h2></div><p class="muted">For your next pick. {note}</p><SafeList d={d} rows={safeRows} selected={null} /></>}
       {bad.length > 0 && <><div class="listhead"><h2>{me ? 'Avoid against this team' : 'Weak against your team'}</h2></div><SuggestionList label="Heroes to avoid" rows={bad} selected={selected} onPick={onPick} /></>}
     </section>
   );
@@ -100,6 +123,7 @@ export function DraftPage() {
       <div class="board">
         <Team d={d} side="blue" onSlot={setSheet} active={editing ?? d.slots.length} />
         <Team d={d} side="red" onSlot={setSheet} active={editing ?? d.slots.length} />
+        <WinBar d={d} />
         <div class={`turn ${turn && !done ? turn.side : ''}`} aria-live="polite">
           <p>{done ? <strong>Draft complete</strong> : editing !== null ? <><strong>Changing {SIDE[turn!.side]} {turn!.kind} {turn!.n}</strong></> : <><strong>{SIDE[step!.side]} {step!.kind === 'ban' ? 'bans' : 'picks'}</strong> <span>{auto ? 'Coach is choosing' : step!.side === d.mySide ? 'Your turn' : 'Enter their choice'}, {d.slots.length + 1} of {modeOf(d.mode).steps.length}</span></>}</p>
           {editing !== null ? <button type="button" class="btn small" onClick={() => { setEditing(null); setSelected(null); }}>Cancel</button> : <><button type="button" class="btn small" disabled={!d.slots.length} onClick={back}><Icon name="undo" />Undo</button><button type="button" class="btn small" onClick={() => (d.slots.length && !done ? setConfirmReset(true) : reset())}>{done ? 'New draft' : 'Reset'}</button></>}

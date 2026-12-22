@@ -102,3 +102,10 @@ table { border-collapse: collapse; width: 100%; } th { text-align: left; font-we
 }
 @media (max-width: 359px) { .actionbar .portrait { display: none; } .bans { grid-template-columns: repeat(3, 22px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* win estimate */
+.winbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; width: 100%; padding: 4px 0 2px; } .winbar b { font: 600 24px/1 var(--cond); min-width: 42px; } .winbar .blue { color: var(--blue); text-align: left; } .winbar .red { color: var(--red); text-align: right; } .winbar .track { height: 8px; border-radius: 2px; overflow: hidden; background: var(--red); position: relative; } .winbar .track::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--bg); } .winbar .track i { display: block; height: 100%; background: var(--blue); transform-origin: left; transition: transform .28s cubic-bezier(.23, 1, .32, 1); } .winbar small { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 10px; line-height: 1.3; }
+.suggestions a { display: flex; gap: 12px; padding: 11px 0; text-decoration: none; } .after { margin-left: auto; font: 600 20px/1 var(--cond); } .risk { font-size: 13px; line-height: 1.35; color: var(--mute); } .risk.low b { color: var(--good); } .risk.some b { color: var(--gold); } .risk.high b { color: var(--bad); }
+@media (min-width: 960px) { .winbar { grid-column: 2; grid-row: 1; padding-top: 20px; } .winbar b { font-size: 32px; min-width: 58px; } .turn { grid-row: 2; padding-top: 6px; } .panel { grid-row: 3; } .actionbar { grid-row: 4; } .team { grid-row: 1 / 5; } }
+p.muted + .suggestions { margin-top: 8px; }
+@media (max-height: 620px) and (max-width: 959px) { .winbar small { display: none; } .team { padding: 0 0 3px; } .team h2 { font-size: 13px; line-height: 15px; } .turn { min-height: 42px; margin: 0; } }

@@ -46,7 +46,8 @@ Known limits:
 - Win, pick and ban rates cover only days since the current patch, so samples are small just after a patch.
 - Moonton does not publish the dates behind matchup and build figures. They may include earlier patches.
 - Draft orders come from community sources, not a Moonton rulebook. Edit `MODES` in `src/engine/draft.ts` if they change.
-- Ratings describe the draft. They do not predict who wins.
+- The win estimate (`src/engine/winrate.ts`) adds up hero win rates, matchups, synergy, line-up gaps and likely remaining picks. It has not been calibrated against real match results, so it is held back and kept between 25% and 75%.
+- Risk labels on safe picks compare a hero with the others still open.
 
 ## Terms
 

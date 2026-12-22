@@ -3,6 +3,7 @@ import type { Side } from '../types';
 import { METRICS, METRIC_NAME, analyseTeam, type TeamReport } from '../engine/analysis';
 import { other, picks, type Draft } from '../engine/draft';
 import { useStore } from '../store';
+import { whole, winChance } from '../engine/winrate';
 import { TeamBuilds } from './builds';
 import { BasisTag, Icon, Portrait, Reasons, Segments, useEngine } from './parts';
 
@@ -27,11 +28,11 @@ export function Compare({ d }: { d: Draft }) {
 export function Report({ d }: { d: Draft }) {
   const c = useEngine(); const r = useReports(d); const [side, setSide] = useState<Side>(d.mySide); const [drafts, setDrafts] = useStore('drafts');
   const t = r[side], saved = drafts.some((x) => x.draft.id === d.id); const label = (s: Side) => (s === 'blue' ? 'Blue' : 'Red');
-  const gap = r.blue.rating - r.red.rating;
+  const [prefs] = useStore('prefs'); const win = whole(winChance(c, d, prefs.rank)), gap = win.blue - win.red;
   const save = () => setDrafts(saved ? drafts.filter((x) => x.draft.id !== d.id) : [{ draft: d, savedAt: Date.now(), patch: c.data.meta.patch.version, name: picks(d, d.mySide).map((i) => c.hero(i).name).join(', ') }, ...drafts]);
   return (
     <section class="report">
-      <div class="score"><div class="blue"><b>{r.blue.grade}</b><span class="num">{r.blue.rating}</span></div><p><strong>{Math.abs(gap) <= 4 ? 'An even draft' : `${label(gap > 0 ? 'blue' : 'red')} has the ${Math.abs(gap) > 14 ? 'clearly ' : ''}better draft`}</strong><span class="muted">A guide to the draft only. Execution decides matches.</span></p><div class="red"><b>{r.red.grade}</b><span class="num">{r.red.rating}</span></div></div>
+      <div class="score"><div class="blue"><b>{r.blue.grade}</b><span class="num">{r.blue.rating}</span></div><p><strong>{Math.abs(gap) <= 4 ? 'A close draft' : `${label(gap > 0 ? 'blue' : 'red')} has the ${Math.abs(gap) > 24 ? 'clearly ' : ''}better draft`}</strong><span class="muted">Estimated {Math.max(win.blue, win.red)}% to {Math.min(win.blue, win.red)}% from the draft alone. Execution decides matches.</span></p><div class="red"><b>{r.red.grade}</b><span class="num">{r.red.rating}</span></div></div>
       <div class="actions"><button type="button" class="btn" aria-pressed={saved} onClick={save}><Icon name="saved" fill={saved} />{saved ? 'Draft saved' : 'Save draft'}</button></div>
       <h2>Team comparison</h2><Metrics {...r} />
       <Segments label="Team" value={side} onChange={setSide} options={(['blue', 'red'] as Side[]).map((s) => [s, `${label(s)}${s === d.mySide ? ' (you)' : ''}`])} />
@@ -46,7 +47,7 @@ export function Report({ d }: { d: Draft }) {
       <h2>Builds against {label(other(side))}</h2><TeamBuilds team={t.heroes} enemies={picks(d, other(side))} lanes={t.lanes} />
       <h2>How the rating works</h2>
       <table class="parts"><tbody><tr><th scope="row">Average draft<small>Every team starts here.</small></th><td class="num">50</td></tr>{t.parts.map((p) => <tr key={p.label}><th scope="row">{p.label}<small>{p.note}</small></th><td class="num">{p.points > 0 ? '+' : ''}{p.points}</td></tr>)}<tr class="total"><th scope="row">{label(side)} rating</th><td class="num">{t.rating}</td></tr></tbody></table>
-      <p class="muted">The weights are this app's own. They are not a win prediction. <BasisTag basis="estimate" /></p>
+      <p class="muted">The weights are this app's own. The rating scores the draft itself. The win estimate above compares both teams. <BasisTag basis="estimate" /></p>
     </section>
   );
 }

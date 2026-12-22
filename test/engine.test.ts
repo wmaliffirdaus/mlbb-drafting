@@ -12,6 +12,7 @@ import { metaTable, priorityBans, priorityPicks, underrated } from '../src/engin
 import { autoMove, avoid, suggestBans, suggestPicks } from '../src/engine/recommend';
 import { I, adapted, buildsFor, counterItems, setupsFor } from '../src/engine/builds';
 import { METRICS, analyseTeam } from '../src/engine/analysis';
+import { safestPicks, whole, winChance, winWith } from '../src/engine/winrate';
 
 const data = JSON.parse(readFileSync('public/data/mlbb.json', 'utf8')) as Bundle;
 const c = new Context(data);
@@ -74,6 +75,19 @@ describe('recommendations', () => {
   it('fills open lanes', () => { const t = play(newDraft('epic', 'blue', false), ['-', '-', '-', '-', '-', '-', 'Khufra', 'Ling', 'Estes', 'Pharsa', 'Ruby', 'Miya', 'Masha', 'Fanny']); for (const s of suggestPicks(c, t, 'blue', 'mythic', 5)) expect(c.hero(s.id).lanes).toContain('gold'); });
   it('warns against heroes the enemy handles', () => { for (const s of avoid(c, d, 'blue', 'mythic')) expect(s.score).toBeLessThan(0); });
   it('completes every mode by itself with five lanes covered', () => { for (const m of MODES) for (const seed of [3, 77]) { const x = auto(m.id, seed); expect(new Set(x.slots).size).toBe(x.slots.length); for (const s of ['blue', 'red'] as const) { expect(picks(x, s).length).toBe(5); expect(assignLanes(c, picks(x, s)).offRole).toEqual([]); } } });
+});
+
+describe('win estimate', () => {
+  const skip = ['-', '-', '-', '-', '-', '-']; const mid = play(newDraft('epic', 'blue', false), [...skip, 'Khufra', 'Ling', 'Estes']);
+  it('stays in range and adds up to 100 after every ban and pick', () => { for (const m of MODES) { const full = auto(m.id, 11); for (let i = 0; i <= full.slots.length; i++) { const w = winChance(c, { ...full, slots: full.slots.slice(0, i) }, 'mythic'); expect(w.blue).toBeGreaterThanOrEqual(0.25); expect(w.blue).toBeLessThanOrEqual(0.75); expect(whole(w).blue + whole(w).red).toBe(100); } } });
+  it('starts close to even', () => expect(Math.abs(winChance(c, newDraft('mythic', 'blue', false), 'mythic').blue - 0.5)).toBeLessThan(0.04));
+  it('flips when the teams swap sides', () => { const a = auto('mythic', 11), b = { ...a, slots: a.slots.slice(0, 10) }; let x = b; const q = { blue: picks(a, 'red'), red: picks(a, 'blue') }; while (!isDone(x)) x = choose(x, q[current(x)!.side].shift()!); expect(winChance(c, x, 'mythic').blue).toBeCloseTo(winChance(c, a, 'mythic').red, 2); });
+  it('moves after a ban and rewards a counter', () => {
+    const start = newDraft('epic', 'blue', false); expect(winChance(c, play(start, ['Marcel']), 'mythic').blue).not.toBe(winChance(c, start, 'mythic').blue);
+    expect(winWith(c, mid, 'blue', id('Saber'), 'mythic')).toBeGreaterThan(winWith(c, mid, 'blue', id('Fanny'), 'mythic'));
+  });
+  it('matches the bar once the pick is made', () => expect(winWith(c, mid, 'blue', id('Saber'), 'mythic')).toBeCloseTo(winChance(c, play(mid, ['Saber']), 'mythic').blue, 6));
+  it('lists safe picks that are open, fit a lane and are never high risk', () => { for (const dr of [mid, newDraft('mythic', 'red', false)]) for (const s of safestPicks(c, dr, dr.mySide, 'mythic')) { expect(dr.slots).not.toContain(s.id); expect(s.risk).not.toBe('high'); expect(s.reasons.length).toBeGreaterThan(0); expect(assignLanes(c, [...picks(dr, dr.mySide), s.id]).offRole).toEqual([]); } });
 });
 
 describe('builds', () => {
