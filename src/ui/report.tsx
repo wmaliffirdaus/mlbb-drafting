@@ -1,0 +1,52 @@
+import { useMemo, useState } from 'preact/hooks';
+import type { Side } from '../types';
+import { METRICS, METRIC_NAME, analyseTeam, type TeamReport } from '../engine/analysis';
+import { other, picks, type Draft } from '../engine/draft';
+import { useStore } from '../store';
+import { TeamBuilds } from './builds';
+import { BasisTag, Icon, Portrait, Reasons, Segments, useEngine } from './parts';
+
+const useReports = (d: Draft) => { const c = useEngine(); const [prefs] = useStore('prefs'); return useMemo(() => ({ blue: analyseTeam(c, d, 'blue', prefs.rank), red: analyseTeam(c, d, 'red', prefs.rank) }), [c, d, prefs.rank]); };
+
+function Metrics({ blue, red }: { blue: TeamReport; red: TeamReport }) {
+  return (
+    <div class="metrics">
+      {METRICS.map((m) => <div class="metric" key={m}><b class="num">{blue.metrics[m]}</b><span>{METRIC_NAME[m]}</span><b class="num">{red.metrics[m]}</b><i class="bar blue"><i style={{ width: `${blue.metrics[m]}%` }} /></i><i class="bar red"><i style={{ width: `${red.metrics[m]}%` }} /></i></div>)}
+      {[blue, red].map((r) => <p class="split" key={r.side}><span class={`dot ${r.side}`} />{r.side === 'blue' ? 'Blue' : 'Red'} damage: {Math.round(r.physical * 100)}% physical, {Math.round((1 - r.physical) * 100)}% magic</p>)}
+      <p class="muted">50 is an average team. Early and late game come from win rates by match length. The rest come from Moonton's hero ratings and skill text. <BasisTag basis="estimate" /></p>
+    </div>
+  );
+}
+
+export function Compare({ d }: { d: Draft }) {
+  const r = useReports(d);
+  if (!picks(d, 'blue').length && !picks(d, 'red').length) return <p class="empty">The comparison starts once a hero is picked.</p>;
+  return <section><div class="listhead"><h2>Teams so far</h2></div><Metrics {...r} /></section>;
+}
+
+export function Report({ d }: { d: Draft }) {
+  const c = useEngine(); const r = useReports(d); const [side, setSide] = useState<Side>(d.mySide); const [drafts, setDrafts] = useStore('drafts');
+  const t = r[side], saved = drafts.some((x) => x.draft.id === d.id); const label = (s: Side) => (s === 'blue' ? 'Blue' : 'Red');
+  const gap = r.blue.rating - r.red.rating;
+  const save = () => setDrafts(saved ? drafts.filter((x) => x.draft.id !== d.id) : [{ draft: d, savedAt: Date.now(), patch: c.data.meta.patch.version, name: picks(d, d.mySide).map((i) => c.hero(i).name).join(', ') }, ...drafts]);
+  return (
+    <section class="report">
+      <div class="score"><div class="blue"><b>{r.blue.grade}</b><span class="num">{r.blue.rating}</span></div><p><strong>{Math.abs(gap) <= 4 ? 'An even draft' : `${label(gap > 0 ? 'blue' : 'red')} has the ${Math.abs(gap) > 14 ? 'clearly ' : ''}better draft`}</strong><span class="muted">A guide to the draft only. Execution decides matches.</span></p><div class="red"><b>{r.red.grade}</b><span class="num">{r.red.rating}</span></div></div>
+      <div class="actions"><button type="button" class="btn" aria-pressed={saved} onClick={save}><Icon name="saved" fill={saved} />{saved ? 'Draft saved' : 'Save draft'}</button></div>
+      <h2>Team comparison</h2><Metrics {...r} />
+      <Segments label="Team" value={side} onChange={setSide} options={(['blue', 'red'] as Side[]).map((s) => [s, `${label(s)}${s === d.mySide ? ' (you)' : ''}`])} />
+      <h2>Game plan</h2><dl class="plan">{t.plan.map((p) => <div key={p.phase}><dt>{p.phase}</dt><dd>{p.text}</dd></div>)}</dl>
+      <div class="twocol">
+        <div><h2>Strengths</h2><ul class="plain">{t.strengths.length ? t.strengths.map((s) => <li key={s}>{s}</li>) : <li>No area stands clearly above average.</li>}</ul></div>
+        <div><h2>Weaknesses</h2><ul class="plain">{t.weaknesses.length ? t.weaknesses.map((s) => <li key={s}>{s}</li>) : <li>No clear gap in this line-up.</li>}</ul></div>
+      </div>
+      <h2>Key matchups</h2>
+      <ul class="edges">{[...t.bestEdges.slice(0, 3), ...t.threats.slice(0, 3)].map((e) => <li key={`${e.a}${e.b}`} class={e.points > 0 ? 'good' : 'bad'}><Portrait hero={c.hero(e.a)} size={36} /><span class="num">{e.points > 0 ? '+' : ''}{e.points.toFixed(1)}</span><Portrait hero={c.hero(e.b)} size={36} /><p>{e.reasons[0]!.text}</p></li>)}</ul>
+      {(t.bestPair || t.worstPair) && <><h2>Synergy</h2><Reasons items={[t.bestPair?.reasons[0], t.worstPair?.reasons[0]].filter((x) => !!x)} /></>}
+      <h2>Builds against {label(other(side))}</h2><TeamBuilds team={t.heroes} enemies={picks(d, other(side))} lanes={t.lanes} />
+      <h2>How the rating works</h2>
+      <table class="parts"><tbody><tr><th scope="row">Average draft<small>Every team starts here.</small></th><td class="num">50</td></tr>{t.parts.map((p) => <tr key={p.label}><th scope="row">{p.label}<small>{p.note}</small></th><td class="num">{p.points > 0 ? '+' : ''}{p.points}</td></tr>)}<tr class="total"><th scope="row">{label(side)} rating</th><td class="num">{t.rating}</td></tr></tbody></table>
+      <p class="muted">The weights are this app's own. They are not a win prediction. <BasisTag basis="estimate" /></p>
+    </section>
+  );
+}

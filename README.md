@@ -1,0 +1,60 @@
+# Draft Coach for MLBB
+
+A mobile-first PWA for practising and planning Mobile Legends drafts: bans, picks, counters, builds and a full analysis of both teams. It works offline after the first visit.
+
+## Run it
+
+Needs Node 22 or newer.
+
+```sh
+npm install
+npm run dev       # development
+npm test          # rules, recommendations, builds and analysis
+npm run build     # type check, then a static site in dist/
+npm run preview   # serve dist/ to try install and offline use
+```
+
+`dist/` is a static site with relative paths, so any HTTPS host works. HTTPS is required for installing and offline use.
+
+- **Android:** open it in Chrome, then menu > Install app.
+- **iPhone:** open it in Safari, then Share > Add to Home Screen.
+
+## Update the data for a new patch
+
+```sh
+npm run data:sync    # fetch heroes, stats, matchups, builds, items and images
+npm run data:check   # check the saved data again
+```
+
+The patch, new heroes and reworked skills are picked up automatically. If a check fails, the old data is kept. `.github/workflows/refresh-data.yml` does this daily, but GitHub only runs scheduled jobs from the default branch. Your host must redeploy when the commit lands.
+
+Skill tags are read from skill text by the rules in `scripts/mechanics.mjs`. Correct a misread hero in `OVERRIDES` there.
+
+## Where the information comes from
+
+Data comes from the [Rone Arena API](https://arena.rone.dev), an unofficial service that republishes Moonton's public statistics. The app labels each claim:
+
+| Label | Meaning |
+|---|---|
+| Match data | Real match statistics |
+| Moonton | Listed or written by Moonton |
+| Skills | Worked out from current skill descriptions |
+| Estimate | This app's judgement: tiers, scores, ratings, boots, finishing and counter items |
+
+Known limits:
+
+- Win, pick and ban rates cover only days since the current patch, so samples are small just after a patch.
+- Moonton does not publish the dates behind matchup and build figures. They may include earlier patches.
+- Draft orders come from community sources, not a Moonton rulebook. Edit `MODES` in `src/engine/draft.ts` if they change.
+- Ratings describe the draft. They do not predict who wins.
+
+## Terms
+
+The data service requires visible credit and allows non-commercial use only without written permission. Contact its owner before adding adverts, paid features or using it in a company product. Portraits, icons and game text belong to Moonton. This project is not affiliated with Moonton.
+
+## Code map
+
+- `scripts/`: data download, checks and skill reading
+- `src/engine/`: draft rules, matchups, recommendations, builds, analysis. No UI code.
+- `src/ui/`: screens
+- `src/store.ts`: saved drafts, builds and preferences (this device only)

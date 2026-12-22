@@ -1,0 +1,95 @@
+import { readFileSync, existsSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain JS module
+import { validate } from '../scripts/validate.mjs';
+// @ts-expect-error plain JS module
+import { extractMechanics } from '../scripts/mechanics.mjs';
+import type { Bundle } from '../src/types';
+import { Context } from '../src/engine/context';
+import { MODES, assignLanes, choose, chosen, current, isDone, modeOf, newDraft, picks, replace, undo, type Draft } from '../src/engine/draft';
+import { edge, matchups, partners } from '../src/engine/matchup';
+import { metaTable, priorityBans, priorityPicks, underrated } from '../src/engine/meta';
+import { autoMove, avoid, suggestBans, suggestPicks } from '../src/engine/recommend';
+import { I, adapted, buildsFor, counterItems, setupsFor } from '../src/engine/builds';
+import { METRICS, analyseTeam } from '../src/engine/analysis';
+
+const data = JSON.parse(readFileSync('public/data/mlbb.json', 'utf8')) as Bundle;
+const c = new Context(data);
+const id = (n: string) => data.heroes.find((h) => h.name === n)!.id;
+const play = (d: Draft, names: string[]) => names.reduce((x, n) => choose(x, n === '-' ? 0 : id(n)), d);
+const auto = (mode: Draft['mode'], seed = 1) => { let d = newDraft(mode, 'blue', true); let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647; while (!isDone(d)) { const st = current(d)!; d = choose(d, autoMove(c, d, st.side, st.kind, 'mythic', rnd)); } return d; };
+
+describe('data', () => {
+  it('passes validation', () => expect(validate(data)).toEqual([]));
+  it('is rejected when a win rate is impossible', () => { const b = structuredClone(data); b.stats.all[1] = [1.4, 0, 0]; expect(validate(b).join()).toContain('out of range'); });
+  it('is rejected when matchup direction is unclear', () => { const b = structuredClone(data); b.meta.checks.signAgreement = 0.2; expect(validate(b).join()).toContain('direction'); });
+  it('uses a stats window that starts after the patch', () => expect(data.meta.windowDays === 1 || Date.parse(data.meta.updatedAt) - data.meta.windowDays * 864e5 >= data.meta.patch.date).toBe(true));
+  it('has a local file for every image', () => { for (const x of [...data.heroes, ...Object.values(data.items), ...Object.values(data.talents), ...Object.values(data.spells), ...Object.values(data.emblems)]) expect(existsSync(`public/img/${x.img}`), x.name).toBe(true); });
+});
+
+describe('skill text reader', () => {
+  const read = (desc: string) => Object.keys(extractMechanics('Test', [{ name: 'S', desc }]).tags);
+  it('ignores control that happens to the hero', () => expect(read('This skill can only be interrupted by Suppression. If he is stunned, it ends.')).toEqual([]));
+  it('reads past decimal points', () => expect(read('Recovers 200 (+1.1 Total Magic Power) HP for the target allied hero.')).toContain('teamheal'));
+  it('finds anti-dash effects', () => expect(read('Enemies in the field are slowed and cannot use movement skills.')).toContain('antidash'));
+});
+
+describe('draft', () => {
+  it.each([['epic', 3, 16], ['legend', 4, 18], ['mythic', 5, 20], ['tournament', 5, 20]] as const)('%s has the right number of bans and turns', (m, bans, total) => {
+    const s = modeOf(m).steps; expect(s.length).toBe(total);
+    for (const side of ['blue', 'red']) { expect(s.filter((x) => x.kind === 'ban' && x.side === side).length).toBe(bans); expect(s.filter((x) => x.kind === 'pick' && x.side === side).length).toBe(5); }
+  });
+  it('picks in 1-2-2-2-2-1 order when ranked', () => expect(modeOf('mythic').steps.filter((s) => s.kind === 'pick').map((s) => s.side[0]).join('')).toBe('brrbbrrbbr'));
+  it('splits the tournament draft into two phases', () => expect(modeOf('tournament').steps.map((s) => s.side[0] + s.kind[0]).join(' ')).toBe('bb rb bb rb bb rb bp rp rp bp bp rp rb bb rb bb rp bp bp rp'));
+  it('blocks duplicates, allows a skipped ban, blocks a skipped pick', () => {
+    let d = play(newDraft('epic', 'blue', false), ['Marcel']);
+    expect(() => choose(d, id('Marcel'))).toThrow(); d = play(d, ['-', '-', '-', '-', '-']); expect(() => choose(d, 0)).toThrow();
+  });
+  it('undoes and edits', () => {
+    const d = play(newDraft('epic', 'blue', false), ['Marcel', 'Dori']);
+    expect(undo(d).slots).toEqual([id('Marcel')]); expect(replace(d, 0, id('Fanny')).slots).toEqual([id('Fanny'), id('Dori')]);
+    expect(() => replace(d, 0, id('Dori'))).toThrow(); expect(() => replace(d, 5, id('Ling'))).toThrow();
+  });
+  it('finds lanes for a normal team and flags a double jungler', () => {
+    expect(assignLanes(c, ['Khufra', 'Fanny', 'Pharsa', 'Miya', 'Ruby'].map(id)).offRole).toEqual([]);
+    expect(assignLanes(c, ['Fanny', 'Ling'].map(id)).offRole.length).toBe(1);
+    expect(assignLanes(c, [id('Fanny')], { [id('Fanny')]: 'mid' }).lanes.get(id('Fanny'))).toBe('mid');
+  });
+});
+
+describe('matchups', () => {
+  it('gives every hero good and bad opponents with a reason', () => { for (const h of data.heroes) { const m = matchups(c, h.id); expect(m.good.length, h.name).toBeGreaterThanOrEqual(3); expect(m.bad.length, h.name).toBeGreaterThanOrEqual(3); for (const e of [...m.good, ...m.bad]) expect(e.reasons.length).toBeGreaterThan(0); } });
+  it('is symmetric', () => { for (const a of data.heroes.slice(0, 30)) for (const b of data.heroes.slice(40, 70)) expect(edge(c, a.id, b.id).points).toBeCloseTo(-edge(c, b.id, a.id).points, 1); });
+  it('agrees with well-known counters', () => { expect(edge(c, id('Khufra'), id('Wanwan')).points).toBeGreaterThan(1); expect(edge(c, id('Saber'), id('Ling')).points).toBeGreaterThan(1); expect(edge(c, id('Diggie'), id('Khufra')).points).toBeGreaterThan(1); });
+  it('finds partners for every hero', () => { for (const h of data.heroes) expect(partners(c, h.id).length, h.name).toBeGreaterThan(0); });
+});
+
+describe('meta', () => {
+  it('ranks every hero and has all lists', () => { expect(metaTable(c, 'mythic').size).toBe(data.heroes.length); expect(priorityBans(c, 'mythic').length).toBe(10); expect(priorityPicks(c, 'mythic').length).toBeGreaterThan(4); expect(underrated(c, 'mythic').length).toBeGreaterThan(2); });
+});
+
+describe('recommendations', () => {
+  const d = play(newDraft('epic', 'blue', false), ['-', '-', '-', '-', '-', '-', 'Khufra', 'Ling', 'Estes', 'Pharsa', 'Ruby', 'Fanny'].slice(0, 9));
+  it('never suggests a taken hero and always explains', () => { for (const s of [...suggestPicks(c, d, 'blue', 'mythic'), ...suggestBans(c, d, 'blue', 'mythic')]) { expect(d.slots).not.toContain(s.id); expect(s.reasons.length).toBeGreaterThan(0); } });
+  it('fills open lanes', () => { const t = play(newDraft('epic', 'blue', false), ['-', '-', '-', '-', '-', '-', 'Khufra', 'Ling', 'Estes', 'Pharsa', 'Ruby', 'Miya', 'Masha', 'Fanny']); for (const s of suggestPicks(c, t, 'blue', 'mythic', 5)) expect(c.hero(s.id).lanes).toContain('gold'); });
+  it('warns against heroes the enemy handles', () => { for (const s of avoid(c, d, 'blue', 'mythic')) expect(s.score).toBeLessThan(0); });
+  it('completes every mode by itself with five lanes covered', () => { for (const m of MODES) for (const seed of [3, 77]) { const x = auto(m.id, seed); expect(new Set(x.slots).size).toBe(x.slots.length); for (const s of ['blue', 'red'] as const) { expect(picks(x, s).length).toBe(5); expect(assignLanes(c, picks(x, s)).offRole).toEqual([]); } } });
+});
+
+describe('builds', () => {
+  it('completes six slots for every hero and lane', () => { for (const h of data.heroes) for (const l of h.lanes) for (const b of buildsFor(c, h.id, l)) { const all = [b.boots, ...b.core, ...b.fill]; expect(all.length, h.name).toBe(6); expect(new Set(all).size, h.name).toBe(6); for (const i of all) expect(data.items[i], `${h.name} ${i}`).toBeTruthy(); expect(setupsFor(c, h.id, l).length).toBeGreaterThan(0); } });
+  it('offers an alternative for almost every hero', () => expect(data.heroes.filter((h) => buildsFor(c, h.id).length > 1).length).toBeGreaterThan(data.heroes.length * 0.95));
+  it('still matches what the items do in this patch', () => {
+    const fx = (i: number) => data.items[i]!.effect;
+    for (const i of [I.halberd, I.glowing, I.dominance]) expect(fx(i)).toMatch(/HP Regen.*60%/);
+    expect(fx(I.athena)).toMatch(/Magic Damage taken by 25%/); expect(fx(I.cuirass)).toMatch(/Physical Damage by 6%.*3 times/s);
+    expect(fx(I.wind)).toMatch(/Immune to all Physical/); expect(fx(I.crown)).toMatch(/immune to all damage/); expect(fx(I.immortality)).toMatch(/Resurrect/);
+    expect(fx(I.tough)).toMatch(/reduced by 25%/); expect(fx(I.chastise)).toMatch(/Attack Speed.*75%/); for (const i of [I.malefic, I.maleficGun]) expect(fx(i)).toMatch(/Penetration/); expect(data.items[I.glaive]!.attrs).toMatch(/Magic Penetration/);
+  });
+  it('buys healing reduction against healers', () => { const b = buildsFor(c, id('Miya'))[0]!; const foe = ['Estes', 'Uranus', 'Ruby', 'Alice', 'Karrie'].map(id); expect(counterItems(c, b, foe).map((x) => x.item)).toContain(I.halberd); const a = adapted(c, b, foe); expect([a.boots, ...a.core, ...a.fill].length).toBe(6); });
+});
+
+describe('analysis', () => {
+  it('stays in range and explains the rating', () => { for (const m of MODES) for (const s of [5, 9, 21]) { const d = auto(m.id, s); for (const side of ['blue', 'red'] as const) { const r = analyseTeam(c, d, side, 'mythic'); for (const k of METRICS) expect(r.metrics[k]).toBeGreaterThanOrEqual(0); expect(r.rating).toBe(Math.max(5, Math.min(95, 50 + r.parts.reduce((t, p) => t + p.points, 0)))); expect(r.plan.length).toBeGreaterThanOrEqual(3); expect(chosen(d, side, 'pick').length).toBe(5); } } });
+  it('works on an empty draft', () => expect(analyseTeam(c, newDraft('epic', 'blue', false), 'blue', 'all').rating).toBeGreaterThan(0));
+});
