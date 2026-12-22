@@ -1,10 +1,11 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
-import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { Basis, Change, Hero, Lane, Rank, Reason } from '../types';
-import { Context, LANES, LANE_NAME } from '../engine/context';
+import { useContext, useEffect, useMemo, useRef } from 'preact/hooks';
+import type { Basis, Change, Hero, Rank, Reason } from '../types';
+import { Context, LANE_NAME } from '../engine/context';
 import { metaTable, type Tier } from '../engine/meta';
 import { useStore } from '../store';
+import { FilterBar, type Filters } from './filters';
 
 export const Engine = createContext<Context>(null as unknown as Context);
 export const useEngine = () => useContext(Engine);
@@ -23,6 +24,10 @@ const PATHS = {
   close: 'M6 6l12 12M18 6L6 18',
   star: 'M12 4l2.500 5.200 5.700.800-4.100 4 1 5.700L12 17l-5.100 2.700 1-5.700-4.100-4 5.700-.800z',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4.500 4.500',
+  reset: 'M5 12a7 7 0 1 0 2.200-5.100M5 4v4h4',
+  filter: 'M4 7h16M7 12h10M10 17h4',
+  more: 'M5 12h.010M12 12h.010M19 12h.010',
+  down: 'M7 10l5 5 5-5',
   ban: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM6.500 6.500l11 11',
 };
 export const Icon = ({ name, fill }: { name: keyof typeof PATHS; fill?: boolean }) => (
@@ -50,11 +55,6 @@ export function Segments<T extends string>({ value, options, onChange, label }: 
   return <div class="segments" role="group" aria-label={label}>{options.map(([v, t]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>{t}</button>)}</div>;
 }
 
-export function RankSelect() {
-  const [prefs, setPrefs] = useStore('prefs');
-  return <label class="select"><span class="sr">Rank for statistics</span><select value={prefs.rank} onChange={(e) => setPrefs({ ...prefs, rank: e.currentTarget.value as Rank })}>{(Object.keys(RANK_NAME) as Rank[]).map((r) => <option key={r} value={r}>{RANK_NAME[r]}</option>)}</select></label>;
-}
-
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
@@ -65,28 +65,21 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   );
 }
 
-const ROLES = ['Tank', 'Fighter', 'Assassin', 'Mage', 'Marksman', 'Support'];
-/** Searchable hero grid. Used for picking in a draft and for the database. */
-export function HeroGrid({ onPick, gone, selected, detail }: { onPick: (id: number) => void; gone?: Set<number>; selected?: number | null; detail?: boolean }) {
-  const c = useEngine(); const [prefs] = useStore('prefs');
-  const [q, setQ] = useState(''); const [role, setRole] = useState(''); const [lane, setLane] = useState<Lane | ''>(''); const [fav, setFav] = useState(false); const [sort, setSort] = useState<'tier' | 'name' | 'win'>('tier');
-  const table = metaTable(c, prefs.rank);
+/** Hero grid. Used for picking in a draft and for the database. */
+export function HeroGrid({ f, onPick, gone, selected, detail }: { f: Filters; onPick: (id: number) => void; gone?: Set<number>; selected?: number | null; detail?: boolean }) {
+  const c = useEngine(); const [prefs] = useStore('prefs'); const table = metaTable(c, prefs.rank);
+  const { q, role, lane, fav, sort } = f;
   const rows = useMemo(() => {
-    const t = q.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-    return c.data.heroes.filter((h) => (!t || h.name.toLowerCase().replace(/[^a-z0-9]/g, '').includes(t) || h.spec.join('').toLowerCase().includes(t)) && (!role || h.roles.includes(role)) && (!lane || h.lanes.includes(lane)) && (!fav || prefs.favourites.includes(h.id)))
-      .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'win' ? (table.get(b.id)?.win ?? 0) - (table.get(a.id)?.win ?? 0) : (table.get(b.id)?.score ?? -9) - (table.get(a.id)?.score ?? -9));
-  }, [c, q, role, lane, fav, sort, prefs, table]);
+    const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, ''), t = plain(q);
+    return c.data.heroes.filter((h) => (!t || plain(h.name).includes(t) || plain(h.spec.join('')).includes(t)) && (!role || h.roles.includes(role)) && (!lane || h.lanes.includes(lane)) && (!fav || prefs.favourites.includes(h.id)))
+      .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'win' ? (table.get(b.id)?.win ?? 0) - (table.get(a.id)?.win ?? 0) : (table.get(b.id)?.score ?? -9) - (table.get(a.id)?.score ?? -9))
+      // In a draft, heroes that are gone move to the end so they do not push open ones down.
+      .sort((a, b) => +!!gone?.has(a.id) - +!!gone?.has(b.id));
+  }, [c, q, role, lane, fav, sort, prefs, table, gone?.size]);
+  const first = rows.find((h) => !gone?.has(h.id));
   return (
     <section class="herogrid">
-      <div class="filters">
-        <label class="search"><Icon name="search" /><span class="sr">Search heroes</span><input type="search" value={q} placeholder="Search heroes" onInput={(e) => setQ(e.currentTarget.value)} autocomplete="off" enterkeyhint="search" /></label>
-        <div class="filterrow">
-          <label class="select"><span class="sr">Role</span><select value={role} onChange={(e) => setRole(e.currentTarget.value)}><option value="">Any role</option>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></label>
-          <label class="select"><span class="sr">Lane</span><select value={lane} onChange={(e) => setLane(e.currentTarget.value as Lane | '')}><option value="">Any lane</option>{LANES.map((l) => <option key={l} value={l}>{LANE_NAME[l]}</option>)}</select></label>
-          <label class="select"><span class="sr">Sort by</span><select value={sort} onChange={(e) => setSort(e.currentTarget.value as typeof sort)}><option value="tier">By tier</option><option value="win">By win rate</option><option value="name">A to Z</option></select></label>
-          <button type="button" class="iconbtn" aria-pressed={fav} aria-label="Show only my heroes" onClick={() => setFav(!fav)}><Icon name="star" fill={fav} /></button>
-        </div>
-      </div>
+      <FilterBar f={f} full onEnter={() => { if (q && first) onPick(first.id); }} />
       {rows.length ? (
         <div class={detail ? 'dbgrid' : 'pickgrid'}>
           {rows.map((h) => { const m = table.get(h.id); const out = gone?.has(h.id); return (

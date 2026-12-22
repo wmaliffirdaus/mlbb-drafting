@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Lane, Side } from '../types';
 import { LANES, LANE_NAME } from '../engine/context';
 import { MODES, assignLanes, choose, chosen, current, isDone, modeOf, newDraft, other, picks, picksLeft, replace, taken, undo, type Draft, type ModeId } from '../engine/draft';
 import { autoMove, avoid, suggestBans, suggestPicks, type Suggestion } from '../engine/recommend';
 import { useStore } from '../store';
+import { FilterBar, Pop, useFilters, type Filters } from './filters';
 import { HeroGrid, Icon, Portrait, Reasons, Segments, Sheet, TierTag, laneText, useEngine } from './parts';
 import { metaTable } from '../engine/meta';
 import { safestPicks, whole, winChance, winWith, type SafePick } from '../engine/winrate';
@@ -64,28 +65,29 @@ function SafeList({ d, rows, selected, onPick }: { d: Draft; rows: SafePick[]; s
     const body = <><Portrait hero={h} size={56} /><span class="sbody">
       <span class="shead"><strong>{h.name}</strong><TierTag tier={table.get(h.id)?.tier} /><span class="muted">{laneText(h)}</span><b class={`after num ${after > now ? 'pos' : ''}`}><span class="sr">Win estimate after this pick: </span>{after}%</b></span>
       <Reasons items={s.reasons.slice(0, on ? 3 : 2)} />
-      <span class={`risk ${s.risk}`}><b>{RISK[s.risk]}</b>{s.caution && (on || s.risk !== 'low') ? ` ${s.caution.text}` : ''}</span>
+      <span class={`risk ${s.risk}`}><b>{RISK[s.risk]}</b>{s.caution && (on || s.risk !== 'low') && <span> {s.caution.text}</span>}</span>
     </span></>;
     return <li key={s.id}>{onPick ? <button type="button" aria-pressed={on} onClick={() => onPick(s.id)}>{body}</button> : <a href={`#/hero/${s.id}`}>{body}</a>}</li>;
   })}</ol>;
 }
 
-function Coach({ d, side, kind, selected, onPick }: { d: Draft; side: Side; kind: 'ban' | 'pick'; selected: number | null; onPick: (id: number) => void }) {
-  const c = useEngine(); const [prefs] = useStore('prefs'); const [mine, setMine] = useState(false);
-  const canFilter = prefs.favourites.length > 0 && kind === 'pick' && side === d.mySide;
-  const all = useMemo(() => (kind === 'ban' ? suggestBans : suggestPicks)(c, d, side, prefs.rank, 134), [c, d, side, kind, prefs.rank]);
-  const bad = useMemo(() => (kind === 'pick' ? avoid(c, d, side, prefs.rank, 4) : []), [c, d, side, kind, prefs.rank]);
-  const rows = (mine && canFilter ? all.filter((s) => prefs.favourites.includes(s.id)) : all).slice(0, 7);
+function Coach({ d, side, kind, selected, onPick, f }: { d: Draft; side: Side; kind: 'ban' | 'pick'; selected: number | null; onPick: (id: number) => void; f: Filters }) {
+  const c = useEngine(); const [prefs] = useStore('prefs'); const { lane, fav } = f;
   const me = side === d.mySide, myPick = me && kind === 'pick';
+  const inLane = (s: { id: number }) => !lane || c.hero(s.id).lanes.includes(lane);
+  const mineToo = (s: { id: number }) => inLane(s) && (!fav || prefs.favourites.includes(s.id));
+  const all = useMemo(() => (myPick ? [] : (kind === 'ban' ? suggestBans : suggestPicks)(c, d, side, prefs.rank, 134)), [c, d, side, kind, prefs.rank]);
+  const bad = useMemo(() => (kind === 'pick' ? avoid(c, d, side, prefs.rank, 30) : []), [c, d, side, kind, prefs.rank]).filter(inLane).slice(0, 4);
   const safe = useMemo(() => safestPicks(c, d, d.mySide, prefs.rank, 134), [c, d, prefs.rank]);
-  const safeRows = (mine && canFilter ? safe.filter((s) => prefs.favourites.includes(s.id)) : safe).slice(0, myPick ? 7 : 3);
+  const safeRows = safe.filter(mineToo).slice(0, myPick ? 7 : 3), rows = all.filter(inLane).slice(0, 7);
   const [note, title] = picks(d, other(d.mySide)).length ? ['Strong into the enemy picks so far, and hard for them to counter later.', 'Safest picks against this team'] : ['The enemy has not picked yet. These are strong and have few open counters.', 'Safest picks for you'];
+  const none = <p class="empty">{fav && !prefs.favourites.length ? 'You have no saved heroes yet. Open a hero and tap the star.' : 'None of these heroes are still open. Try another lane.'}</p>;
   return (
-    <section>
-      <div class="listhead"><h2>{kind === 'ban' ? (me ? 'Best bans for you' : `Bans ${SIDE[side]} may want`) : me ? title : `Picks ${SIDE[side]} may want`}</h2>{canFilter && <button type="button" class="btn small" aria-pressed={mine} onClick={() => setMine(!mine)}><Icon name="star" fill={mine} />My heroes</button>}</div>
-      {myPick && <p class="muted">{note} The percentage is your win estimate after the pick.</p>}
-      {myPick && safeRows.length ? <SafeList d={d} rows={safeRows} selected={selected} onPick={onPick} /> : rows.length ? <SuggestionList label="Suggestions" rows={rows} selected={selected} onPick={onPick} /> : <p class="empty">None of your saved heroes are still available.</p>}
-      {!myPick && picksLeft(d, d.mySide) > 0 && <><div class="listhead"><h2>{title}</h2></div><p class="muted">For your next pick. {note}</p><SafeList d={d} rows={safeRows} selected={null} /></>}
+    <section class="coach">
+      <div class="listhead lead1"><h2>{myPick ? title : kind === 'ban' ? (me ? 'Best bans for you' : `Bans ${SIDE[side]} may want`) : `Picks ${SIDE[side]} may want`}</h2></div>
+      {myPick ? <><p class="muted note">{note} The percentage is your win estimate after the pick.</p>{safeRows.length ? <SafeList d={d} rows={safeRows} selected={selected} onPick={onPick} /> : none}</>
+        : rows.length ? <SuggestionList label="Suggestions" rows={rows} selected={selected} onPick={onPick} /> : none}
+      {!myPick && picksLeft(d, d.mySide) > 0 && <><div class="listhead"><h2>{title}</h2></div><p class="muted note">For your next pick. {note}</p>{safeRows.length ? <SafeList d={d} rows={safeRows} selected={null} /> : none}</>}
       {bad.length > 0 && <><div class="listhead"><h2>{me ? 'Avoid against this team' : 'Weak against your team'}</h2></div><SuggestionList label="Heroes to avoid" rows={bad} selected={selected} onPick={onPick} /></>}
     </section>
   );
@@ -95,7 +97,7 @@ export function DraftPage() {
   const c = useEngine(); const [d, setD] = useStore('draft'); const [prefs] = useStore('prefs');
   const [view, setView] = useState<'coach' | 'heroes' | 'teams'>('coach'); const [selected, setSelected] = useState<number | null>(null);
   const [editing, setEditing] = useState<number | null>(null); const [sheet, setSheet] = useState<number | null>(null); const [confirmReset, setConfirmReset] = useState(false);
-  const panel = useRef<HTMLDivElement>(null);
+  const f = useFilters();
   const step = d ? current(d) : null; const auto = !!d?.practice && !!step && step.side !== d.mySide && editing === null;
 
   useEffect(() => { // practice mode: the coach plays the other side after a short beat
@@ -104,13 +106,16 @@ export function DraftPage() {
     return () => clearTimeout(t);
   }, [d, auto]);
 
+  // Opening a suggestion makes it taller, so keep all of it in view.
+  useEffect(() => { if (selected !== null) document.querySelector('.suggestions [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }); }, [selected]);
+
   if (!d) return <Setup onStart={(x) => { setView('coach'); setSelected(null); setD(x); scrollTo(0, 0); }} />;
   const gone = taken(d); const editStep = editing !== null ? modeOf(d.mode).steps[editing]! : null; const turn = editStep ?? step;
   const reset = () => { setD(null); setSelected(null); setEditing(null); setConfirmReset(false); scrollTo(0, 0); };
   const back = () => { let x = undo(d); while (x.practice && x.slots.length && current(x)!.side !== x.mySide) x = undo(x); setSelected(null); setD(x); };
   const commit = (id: number) => {
     setD(editing !== null ? replace(d, editing, id) : choose(d, id));
-    setSelected(null); setEditing(null); setView(editing !== null && !step ? 'coach' : view === 'teams' ? 'coach' : view); panel.current?.scrollTo(0, 0);
+    setSelected(null); setEditing(null); setView(editing !== null && !step ? 'coach' : view === 'teams' ? 'coach' : view); if (turn?.kind === 'pick') f.set({ lane: '' }); f.set({ q: '' });
     if (scrollY > 0) scrollTo(0, 0);
   };
   const done = isDone(d) && editing === null; const verb = turn?.kind === 'ban' ? 'Ban' : 'Pick';
@@ -123,24 +128,27 @@ export function DraftPage() {
       <div class="board">
         <Team d={d} side="blue" onSlot={setSheet} active={editing ?? d.slots.length} />
         <Team d={d} side="red" onSlot={setSheet} active={editing ?? d.slots.length} />
+        <div class="status">
         <WinBar d={d} />
         <div class={`turn ${turn && !done ? turn.side : ''}`} aria-live="polite">
           <p>{done ? <strong>Draft complete</strong> : editing !== null ? <><strong>Changing {SIDE[turn!.side]} {turn!.kind} {turn!.n}</strong></> : <><strong>{SIDE[step!.side]} {step!.kind === 'ban' ? 'bans' : 'picks'}</strong> <span>{auto ? 'Coach is choosing' : step!.side === d.mySide ? 'Your turn' : 'Enter their choice'}, {d.slots.length + 1} of {modeOf(d.mode).steps.length}</span></>}</p>
-          {editing !== null ? <button type="button" class="btn small" onClick={() => { setEditing(null); setSelected(null); }}>Cancel</button> : <><button type="button" class="btn small" disabled={!d.slots.length} onClick={back}><Icon name="undo" />Undo</button><button type="button" class="btn small" onClick={() => (d.slots.length && !done ? setConfirmReset(true) : reset())}>{done ? 'New draft' : 'Reset'}</button></>}
+          {editing !== null ? <button type="button" class="btn small" onClick={() => { setEditing(null); setSelected(null); }}>Cancel</button> : <>{!done && turn?.kind === 'ban' && !auto && <button type="button" class="btn small" aria-label="Skip ban" onClick={() => commit(0)}>Skip</button>}<button type="button" class="iconbtn" aria-label="Undo" disabled={!d.slots.length} onClick={back}><Icon name="undo" /></button>{done ? <button type="button" class="btn small" onClick={reset}>New draft</button> : <button type="button" class="iconbtn" aria-label="Reset" onClick={() => (d.slots.length ? setConfirmReset(true) : reset())}><Icon name="reset" /></button>}</>}
+        </div>
         </div>
       </div>
-      <div class="panel" ref={panel}>
+      <div class="panel">
         {done ? <Report d={d} /> : <>
-          <Segments label="View" value={view} onChange={setView} options={[['coach', 'Coach'], ['heroes', 'All heroes'], ['teams', 'Compare']]} />
-          {view === 'coach' && turn && <Coach d={seen} side={turn.side} kind={turn.kind} selected={selected} onPick={(id) => setSelected(selected === id ? null : id)} />}
-          {view === 'heroes' && <HeroGrid gone={gone} selected={selected} onPick={(id) => setSelected(selected === id ? null : id)} />}
+          <div class="viewrow"><Segments label="View" value={view} onChange={setView} options={[['coach', 'Coach'], ['heroes', 'All heroes'], ['teams', 'Compare']]} />
+            <Pop class="right more" label="Other pages" button={<Icon name="more" />}>{() => <nav class="morelinks" aria-label="Other pages"><a href="#/heroes">Hero database</a><a href="#/meta">Meta</a><a href="#/saved">Saved</a></nav>}</Pop></div>
+          {view === 'coach' && <FilterBar f={f} />}
+          {view === 'coach' && turn && <Coach d={seen} side={turn.side} kind={turn.kind} f={f} selected={selected} onPick={(id) => setSelected(selected === id ? null : id)} />}
+          {view === 'heroes' && <HeroGrid f={f} gone={gone} selected={selected} onPick={(id) => setSelected(selected === id ? null : id)} />}
           {view === 'teams' && <Compare d={d} />}
         </>}
       </div>
-      {!done && turn && !auto && (selected !== null || turn.kind === 'ban') && (
+      {!done && turn && !auto && selected !== null && (
         <div class="actionbar">
-          {selected !== null ? <><Portrait hero={c.hero(selected)} size={44} /><p><strong>{c.hero(selected).name}</strong><a href={`#/hero/${selected}`}>Matchups and builds</a></p><button type="button" class="btn primary" onClick={() => commit(selected)}>{verb} {c.hero(selected).name}</button></>
-            : <><p class="muted">Select a hero to ban, or skip if no ban was made.</p><button type="button" class="btn" onClick={() => commit(0)}>Skip ban</button></>}
+          <Portrait hero={c.hero(selected)} size={44} /><p><strong>{c.hero(selected).name}</strong><a href={`#/hero/${selected}`}>Matchups and builds</a></p><button type="button" class="btn primary" onClick={() => commit(selected)}>{verb} {c.hero(selected).name}</button>
         </div>
       )}
       {sheet !== null && sheetStep && (

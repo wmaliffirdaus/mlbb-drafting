@@ -5,10 +5,11 @@ import { matchups, partners, type Edge, type Pair } from '../engine/matchup';
 import { metaTable, priorityBans, priorityPicks, underrated, type MetaRow, type Tier } from '../engine/meta';
 import { other, picks } from '../engine/draft';
 import { useStore } from '../store';
+import { RankSelect, useFilters } from './filters';
 import { BuildCards, BuildRow, Emblem } from './builds';
-import { BasisTag, ChangeTag, HeroGrid, Icon, Portrait, RANK_NAME, RankSelect, Reasons, Segments, TierTag, day, laneText, pct, useEngine } from './parts';
+import { BasisTag, ChangeTag, HeroGrid, Icon, Portrait, RANK_NAME, Reasons, Segments, TierTag, day, laneText, pct, useEngine } from './parts';
 
-export const HeroesPage = () => <main class="page"><div class="pagehead"><h1>Heroes</h1><RankSelect /></div><HeroGrid detail onPick={(id) => (location.hash = `#/hero/${id}`)} /></main>;
+export const HeroesPage = () => <main class="page"><div class="pagehead"><h1>Heroes</h1><RankSelect /></div><HeroGrid f={useFilters()} detail onPick={(id) => (location.hash = `#/hero/${id}`)} /></main>;
 
 function traits(h: Hero): { strong: string[]; weak: string[] } {
   const strong: string[] = [], weak: string[] = []; const s = (t: string) => skillFor(h, t);
