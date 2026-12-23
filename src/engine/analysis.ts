@@ -2,6 +2,7 @@ import type { Hero, Lane, Rank, Side } from '../types';
 import { Context, LANE_NAME, count, hardCc, has, isBurst, isDurable, isMobile, isSquishy, isSustain, list } from './context';
 import { assignLanes, other, picks, type Draft } from './draft';
 import { edge, pairing, type Edge, type Pair } from './matchup';
+import { EVEN, percent, stageReport } from './stages';
 
 export type MetricId = 'control' | 'teamfight' | 'damage' | 'durability' | 'mobility' | 'sustain' | 'early' | 'late';
 export const METRIC_NAME: Record<MetricId, string> = { control: 'Crowd control', teamfight: 'Team fight', damage: 'Damage', durability: 'Durability', mobility: 'Mobility', sustain: 'Sustain', early: 'Early game', late: 'Late game' };
@@ -104,9 +105,12 @@ export function analyseTeam(c: Context, d: Draft, side: Side, rank: Rank): TeamR
   const target = [...es].filter(isSquishy).sort((a, b) => b.bars[1] - a.bars[1])[0];
   const carry = name(at('gold')) || name(ids[0]);
   const plan: TeamReport['plan'] = [];
-  plan.push({ phase: 'Early', text: metrics.early >= 55 ? `You are the stronger team early. Have ${name(at('jungle')) || 'your jungler'} and ${name(at('roam')) || 'your roamer'} fight for the first Turtle and pressure a side lane.` : `Play for time. Clear waves, give up a contested Turtle if you must, and keep ${carry} farming safely.` });
+  // Compared with this enemy, so the plan always agrees with the stage percentages.
+  const stage = stageReport(c, d, rank).stages.map((x) => percent(x)[side] - 50), early = stage[0]!, late = stage[2]!;
+  const jungler = name(at('jungle')) || 'your jungler', roamer = name(at('roam')) || 'your roamer';
+  plan.push({ phase: 'Early', text: early > EVEN ? `You are the stronger team early. Have ${jungler} and ${roamer} fight for the first Turtle and pressure a side lane.` : early < -EVEN ? `Play for time. Clear waves, give up a contested Turtle if you must, and keep ${carry} farming safely.` : `The early game is even. Contest the Turtle only when ${jungler} and ${roamer} arrive first.` });
   plan.push({ phase: 'Mid', text: metrics.teamfight >= metrics.mobility ? `Group around objectives${starter ? ` and let ${starter.name} start with ${(starter.mech.tags.aoecc ?? Object.values(starter.mech.tags)[0])![0]}` : ''}. ${burst.length ? `Follow with ${N(burst)}.` : 'Follow up together.'}` : `Avoid even five-on-five fights. Use ${N(mobile) || 'your fastest heroes'} to catch one enemy at a time, then take the objective.` });
-  plan.push({ phase: 'Late', text: metrics.late >= 50 ? `Your team scales well. Protect ${carry}, fight near Lord and do not chase.` : 'Try to finish before the late game. Turn each won fight straight into Lord or a turret.' });
+  plan.push({ phase: 'Late', text: late > EVEN ? `You are the stronger team late. Protect ${carry}, fight near Lord and do not chase.` : late < -EVEN ? 'Try to finish before the late game. Turn each won fight straight into Lord or a turret.' : `The late game is even. Stay together and let ${carry} hit from safety.` });
   if (target) plan.push({ phase: 'Focus', text: `Bring down ${target.name} first. They deal a lot of damage and are fragile.` });
   if (threats[0]) plan.push({ phase: 'Watch for', text: threats[0].reasons[0]!.text });
   if (es.filter(isSustain).length >= 2) plan.push({ phase: 'Items', text: `Buy healing reduction early against ${N(es.filter(isSustain))}.` });

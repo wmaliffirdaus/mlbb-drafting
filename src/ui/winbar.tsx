@@ -2,6 +2,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { stepsOf, undo, type Draft } from '../engine/draft';
 import { whole, winChance, type Factor } from '../engine/winrate';
 import { useStore } from '../store';
+import { Stages } from './stages';
 import { BasisTag, RANK_NAME, Sheet, useEngine } from './parts';
 
 const FACTOR: Record<Factor, [string, string]> = {
@@ -34,6 +35,7 @@ export function WinBar({ d }: { d: Draft }) {
       </button>
       {open && <Sheet title="Win estimate" onClose={() => setOpen(false)}>
         <p>Blue {w.blue}%, Red {w.red}%. From the draft alone, using {RANK_NAME[prefs.rank]} stats. <BasisTag basis="estimate" /></p>
+        <Stages d={d} />
         <table class="parts"><thead class="sr"><tr><th>Part</th><th>Points for you</th></tr></thead><tbody>{(Object.keys(FACTOR) as Factor[]).filter((k) => k !== 'open' || Math.abs(win.factors.open) >= 0.05).map((k) => <tr key={k}><th scope="row">{FACTOR[k][0]}<small>{FACTOR[k][1]}</small></th><td class={`num ${win.factors[k] * sign > 0.05 ? 'pos' : win.factors[k] * sign < -0.05 ? 'neg' : ''}`}>{signed(win.factors[k] * sign)}</td></tr>)}</tbody></table>
         <p class="muted">Plus helps you, minus helps the enemy. One point is about 1% near an even draft. Bans move the number a little, because they change which heroes each team can still get.</p>
         <p class="muted">This has not been checked against real match results, so it is kept between 25% and 75%. Player skill and teamwork matter more.</p>

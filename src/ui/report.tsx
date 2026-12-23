@@ -6,16 +6,19 @@ import { other, picks, type Draft } from '../engine/draft';
 import { useStore, type SavedDraft } from '../store';
 import { whole, winChance } from '../engine/winrate';
 import { TeamBuilds } from './builds';
+import { Stages } from './stages';
 import { BasisTag, Icon, Portrait, Reasons, Segments, useEngine } from './parts';
 
+/** Early and late have their own block, compared with the enemy instead of an average team. */
+const SHOWN = METRICS.filter((m) => m !== 'early' && m !== 'late');
 const useReports = (d: Draft) => { const c = useEngine(); const [prefs] = useStore('prefs'); return useMemo(() => ({ blue: analyseTeam(c, d, 'blue', prefs.rank), red: analyseTeam(c, d, 'red', prefs.rank) }), [c, d, prefs.rank]); };
 
 function Metrics({ blue, red }: { blue: TeamReport; red: TeamReport }) {
   return (
     <div class="metrics">
-      {METRICS.map((m) => <div class="metric" key={m}><b class="num">{blue.metrics[m]}</b><span>{METRIC_NAME[m]}</span><b class="num">{red.metrics[m]}</b><i class="bar blue"><i style={{ width: `${blue.metrics[m]}%` }} /></i><i class="bar red"><i style={{ width: `${red.metrics[m]}%` }} /></i></div>)}
+      {SHOWN.map((m) => <div class="metric" key={m}><b class="num">{blue.metrics[m]}</b><span>{METRIC_NAME[m]}</span><b class="num">{red.metrics[m]}</b><i class="bar blue"><i style={{ width: `${blue.metrics[m]}%` }} /></i><i class="bar red"><i style={{ width: `${red.metrics[m]}%` }} /></i></div>)}
       {[blue, red].map((r) => <p class="split" key={r.side}><span class={`dot ${r.side}`} />{r.side === 'blue' ? 'Blue' : 'Red'} damage: {Math.round(r.physical * 100)}% physical, {Math.round((1 - r.physical) * 100)}% magic</p>)}
-      <p class="muted">50 is an average team. Early and late game come from win rates by match length. The rest come from Moonton's hero ratings and skill text. <BasisTag basis="estimate" /></p>
+      <p class="muted">50 is an average team. Numbers come from Moonton's hero ratings and skill text. <BasisTag basis="estimate" /></p>
     </div>
   );
 }
@@ -23,7 +26,7 @@ function Metrics({ blue, red }: { blue: TeamReport; red: TeamReport }) {
 export function Compare({ d }: { d: Draft }) {
   const r = useReports(d);
   if (!picks(d, 'blue').length && !picks(d, 'red').length) return <p class="empty">The comparison starts once a hero is picked.</p>;
-  return <section><div class="listhead"><h2>Teams so far</h2></div><Metrics {...r} /></section>;
+  return <section><div class="listhead"><h2>Early, mid and late</h2></div><Stages d={d} /><div class="listhead"><h2>Teams so far</h2></div><Metrics {...r} /></section>;
 }
 
 export const savedFrom = (c: Context, d: Draft, rank: Rank): SavedDraft => ({ draft: d, estimate: winChance(c, d, rank)[d.mySide], savedAt: Date.now(), patch: c.data.meta.patch.version, name: picks(d, d.mySide).map((i) => c.hero(i).name).join(', ') });
@@ -37,6 +40,7 @@ export function Report({ d }: { d: Draft }) {
     <section class="report">
       <div class="score"><div class="blue"><b>{r.blue.grade}</b><span class="num">{r.blue.rating}</span></div><p><strong>{Math.abs(gap) <= 4 ? 'A close draft' : `${label(gap > 0 ? 'blue' : 'red')} has the ${Math.abs(gap) > 24 ? 'clearly ' : ''}better draft`}</strong><span class="muted">Estimated {Math.max(win.blue, win.red)}% to {Math.min(win.blue, win.red)}% from the draft alone. Execution decides matches.</span></p><div class="red"><b>{r.red.grade}</b><span class="num">{r.red.rating}</span></div></div>
       <div class="actions"><button type="button" class="btn" aria-pressed={saved} onClick={save}><Icon name="saved" fill={saved} />{saved ? 'Draft saved' : 'Save draft'}</button></div>
+      <h2>Early, mid and late</h2><Stages d={d} />
       <h2>Team comparison</h2><Metrics {...r} />
       <Segments label="Team" value={side} onChange={setSide} options={(['blue', 'red'] as Side[]).map((s) => [s, `${label(s)}${s === d.mySide ? ' (you)' : ''}`])} />
       <h2>Game plan</h2><dl class="plan">{t.plan.map((p) => <div key={p.phase}><dt>{p.phase}</dt><dd>{p.text}</dd></div>)}</dl>

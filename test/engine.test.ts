@@ -13,6 +13,7 @@ import { autoMove, avoid, suggestBans, suggestPicks } from '../src/engine/recomm
 import { I, adapted, buildsFor, counterItems, setupsFor } from '../src/engine/builds';
 import { METRICS, analyseTeam } from '../src/engine/analysis';
 import { trackRecord } from '../src/engine/record';
+import { EVEN, percent, stageReport, stageSummary } from '../src/engine/stages';
 import { safestPicks, whole, winChance, winWith } from '../src/engine/winrate';
 
 const data = JSON.parse(readFileSync('public/data/mlbb.json', 'utf8')) as Bundle;
@@ -135,4 +136,27 @@ describe('builds', () => {
 describe('analysis', () => {
   it('stays in range and explains the rating', () => { for (const m of MODES) for (const s of [5, 9, 21]) { const d = auto(m.id, s); for (const side of ['blue', 'red'] as const) { const r = analyseTeam(c, d, side, 'mythic'); for (const k of METRICS) expect(r.metrics[k]).toBeGreaterThanOrEqual(0); expect(r.rating).toBe(Math.max(5, Math.min(95, 50 + r.parts.reduce((t, p) => t + p.points, 0)))); expect(r.plan.length).toBeGreaterThanOrEqual(3); expect(chosen(d, side, 'pick').length).toBe(5); } } });
   it('works on an empty draft', () => expect(analyseTeam(c, newDraft('epic', 'blue', false), 'blue', 'all').rating).toBeGreaterThan(0));
+});
+
+describe('early, mid and late', () => {
+  const line = (blue: string[], red: string[]): Draft => { let d = newDraft('epic', 'blue', false); while (!isDone(d)) { const s = current(d)!; d = choose(d, s.kind === 'ban' ? 0 : id((s.side === 'blue' ? blue : red).shift()!)); } return d; };
+  const logit = (p: number) => Math.log(p / (1 - p));
+  it('has a full curve for every hero', () => { for (const h of data.heroes) expect(h.builds[h.lanes[0]!]?.timeline.map((x) => x[0]), h.name).toEqual([10, 12, 14, 16, 18, 20]); });
+  it('adds up to 100, stays in range and averages out to the win estimate', () => {
+    for (const m of MODES) for (const s of [5, 9, 21, 33]) { const full = auto(m.id, s); for (const n of [0, 8, full.slots.length - 3, full.slots.length]) {
+      const d = { ...full, slots: full.slots.slice(0, n) }, r = stageReport(c, d, 'mythic'); expect(r.stages).toHaveLength(3); for (const x of r.stages) { expect(percent(x).blue + percent(x).red).toBe(100); expect(x.blue).toBeGreaterThanOrEqual(0.25); expect(x.blue).toBeLessThanOrEqual(0.75); }
+      if (r.stages.every((x) => x.blue > 0.26 && x.blue < 0.74)) expect(r.stages.reduce((a, x) => a + logit(x.blue), 0) / 3).toBeCloseTo(logit(winChance(c, d, 'mythic').blue), 1);
+    } }
+  });
+  it('gives late heroes the late game and early heroes the early game', () => {
+    const d = line(['Aldous', 'Fanny', 'Novaria', 'Layla', 'Belerick'], ['Sora', 'Hanabi', 'Lukas', 'Dori', 'Tigreal']), r = stageReport(c, d, 'mythic'), blue = r.stages.map((x) => x.blue); expect(blue[2]!).toBeGreaterThan(blue[0]! + 0.05);
+    expect(r.stages[2]!.best.blue).toContain(id('Aldous')); expect(r.stages[0]!.best.red).toContain(id('Hanabi')); expect(r.stages[0]!.best.blue).not.toContain(id('Aldous'));
+  });
+  it('mirrors when the teams swap', () => { const a = ['Aldous', 'Fanny', 'Novaria', 'Layla', 'Belerick'], b = ['Sora', 'Hanabi', 'Lukas', 'Dori', 'Tigreal'], x = stageReport(c, line([...a], [...b]), 'mythic'), y = stageReport(c, line([...b], [...a]), 'mythic'); x.stages.forEach((s, i) => expect(s.blue).toBeCloseTo(y.stages[i]!.red, 6)); });
+  it('never contradicts itself in the summary or the game plan', () => {
+    let turns = 0; for (let s = 1; s <= 60; s++) { const d = auto('mythic', s * 7), r = stageReport(c, d, 'mythic'), p = r.stages.map((x) => percent(x).blue - 50), text = stageSummary(r, 'blue'), plan = analyseTeam(c, d, 'blue', 'mythic').plan;
+      if (r.turn) { turns++; expect(Math.sign(p[0]!)).toBe(-Math.sign(p[2]!)); expect(r.turn.minute).toBeGreaterThan(10); expect(text).toContain(r.turn.to === 'blue' ? 'Your team takes over' : 'The enemy takes over'); expect(stageSummary(r, 'red')).toContain(r.turn.to === 'red' ? 'Your team takes over' : 'The enemy takes over'); }
+      expect(plan.find((x) => x.phase === 'Early')!.text.startsWith('You are the stronger')).toBe(p[0]! > EVEN); expect(plan.find((x) => x.phase === 'Late')!.text.startsWith('Try to finish')).toBe(p[2]! < -EVEN); }
+    expect(turns).toBeGreaterThan(0);
+  });
 });

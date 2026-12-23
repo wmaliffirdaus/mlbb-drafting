@@ -47,6 +47,7 @@ Known limits:
 - Moonton does not publish the dates behind matchup and build figures. They may include earlier patches.
 - Ranked bans happen in blind rounds: both teams ban at once, two players each, so both can hit the same hero. This was reported by a player. Other draft orders come from community sources, not a Moonton rulebook. Edit `MODES` in `src/engine/draft.ts` if they change.
 - The win estimate (`src/engine/winrate.ts`) adds up hero win rates, matchups, synergy, line-up gaps and likely remaining picks. It has not been calibrated against real match results, so it is held back and kept between 25% and 75%.
+- The early, mid and late percentages (`src/engine/stages.ts`) move that estimate by how much more or less each hero wins in matches that end after 10 to 12, 14 to 16 and 18 to 20 minutes. The three stages average out to the win estimate, and are just as uncalibrated.
 - Risk labels on safe picks compare a hero with the others still open.
 
 ## Terms

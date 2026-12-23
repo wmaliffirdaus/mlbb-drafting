@@ -44,6 +44,9 @@ function shape(c: Context, team: number[], lanes: Draft['lanes']) {
   return p;
 }
 
+/** Points in blue's favour to a chance. `extra` points are not held back yet. */
+export const chance = (points: number, extra = 0) => Math.max(LIMIT, Math.min(1 - LIMIT, 1 / (1 + Math.exp(-(points + extra * HOLD) / 25))));
+
 export type Factor = 'heroes' | 'matchups' | 'synergy' | 'shape' | 'open';
 export interface WinEstimate { blue: number; red: number; /** Points in blue's favour, after holding back. */ factors: Record<Factor, number> }
 
@@ -73,13 +76,15 @@ function estimate(c: Context, blue: number[], red: number[], order: Side[], gone
     }
   }
   for (const k of Object.keys(factors) as Factor[]) factors[k] *= HOLD;
-  const p = Math.max(LIMIT, Math.min(1 - LIMIT, 1 / (1 + Math.exp(-sum(Object.values(factors)) / 25))));
+  const p = chance(sum(Object.values(factors)));
   return { blue: p, red: 1 - p, factors };
 }
 
 /** Who still picks, in order. A slot being edited holds 0 and counts as open. */
 const toPick = (d: Draft) => stepsOf(d).flatMap((s, i) => (s.kind === 'pick' && !d.slots[i] ? [s.side] : []));
 export const winChance = (c: Context, d: Draft, rank: Rank) => estimate(c, picks(d, 'blue'), picks(d, 'red'), toPick(d), taken(d), d.lanes, rank);
+/** The same estimate in points, before it is limited to a range. */
+export const winPoints = (c: Context, d: Draft, rank: Rank) => sum(Object.values(winChance(c, d, rank).factors));
 
 /** The estimate for `side` if it picked this hero now. */
 export function winWith(c: Context, d: Draft, side: Side, hero: number, rank: Rank) {
