@@ -32,7 +32,7 @@ export function describe(p: Pixels, cx: number, cy: number, size: number): Omit<
 }
 export const makeRef = (id: number, p: Pixels): Ref => ({ id, ...describe(p, p.width / 2, p.height / 2, Math.min(p.width, p.height))! });
 
-const dot = (a: Float32Array, b: Float32Array) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]! * b[i]!; return s; };
+export const dot = (a: Float32Array, b: Float32Array) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]! * b[i]!; return s; };
 /** Best hero for one slot. Tries small shifts and sizes, because no two phones place the slot on exactly the same pixel. */
 export function matchAt(p: Pixels, refs: Ref[], cx: number, cy: number, size: number): Match | null {
   const best = new Map<number, number>();
@@ -103,6 +103,28 @@ export function matchPick(patch: Grid, refs: PickRef[]): Match | null {
   return a ? { id: a[0], score: a[1], margin: a[1] - (b?.[1] ?? 0) } : null;
 }
 export const surePick = (m: Match | null): m is Match => !!m && m.score >= 0.76 && m.margin >= 0.1;
+
+// ---------- names on the loading screen ----------
+/** A printed hero name, with a little empty space after it so that a short name does not match the start of a longer one. */
+export interface NameRef { id: number; w: number; h: number; patch: Float32Array }
+export function makeNameRef(id: number, p: Pixels): NameRef {
+  let end = 0; for (let y = 0; y < p.height; y++) for (let x = end; x < p.width; x++) if (p.data[(y * p.width + x) * 4]! > 60) end = Math.max(end, x);
+  const w = Math.min(p.width, end + 9), patch = new Float32Array(w * p.height);
+  for (let y = 0; y < p.height; y++) for (let x = 0; x < w; x++) patch[y * w + x] = p.data[(y * p.width + x) * 4]!;
+  return { id, w, h: p.height, patch: unit(patch, 1) };
+}
+/** Best name in a rectangle that is a few cells larger than the names on every side. */
+export function matchName(area: Grid, refs: NameRef[]): Match | null {
+  const grey = new Float32Array(area.w * area.h); for (let i = 0; i < grey.length; i++) grey[i] = 0.3 * area.rgb[i * 3]! + 0.59 * area.rgb[i * 3 + 1]! + 0.11 * area.rgb[i * 3 + 2]!;
+  let best = -1, second = -1, id = 0;
+  for (const r of refs) {
+    let s = -1; for (let oy = 0; oy <= area.h - r.h; oy++) for (let ox = 0; ox <= Math.min(NAME_SLACK * 2, area.w - r.w); ox++) s = Math.max(s, windowScore(r.patch, r.w, r.h, grey, area.w, 1, ox, oy));
+    if (s > best) { second = best; best = s; id = r.id; } else if (s > second) second = s;
+  }
+  return best > 0 ? { id, score: best, margin: best - second } : null;
+}
+export const NAME_SLACK = 3;
+export const sureName = (m: Match | null): m is Match => !!m && m.score >= 0.75 && m.margin >= 0.08;
 
 export const normal = (v: Float32Array) => unit(v.slice(), 1);
 export const alike = (a: Float32Array, b: Float32Array) => dot(a, b) > 0.995;

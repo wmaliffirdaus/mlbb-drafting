@@ -3,9 +3,9 @@ import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Bundle } from '../src/types';
 import { chosen, current, isDone, newDraft, picks, type Draft } from '../src/engine/draft';
-import { readScreen, type Memo, type Reading, type Refs } from '../src/live/layout';
+import { readNames, readScreen, type Memo, type Names, type Reading, type Refs } from '../src/live/layout';
 import { SHEET, refsFrom } from '../src/live/sheet';
-import { makeRef, matchAt, matchPick, sample, sure, surePick, type Pixels, type Ref } from '../src/live/match';
+import { makeRef, matchAt, matchName, matchPick, sample, sure, sureName, surePick, type Pixels, type Ref } from '../src/live/match';
 import { Tracker, swapSide } from '../src/live/track';
 
 const data = JSON.parse(readFileSync('public/data/mlbb.json', 'utf8')) as Bundle;
@@ -79,6 +79,29 @@ describe('real draft screens', { timeout: 40_000 }, () => {
   });
 });
 
+describe('requests, turns and the loading screen', { timeout: 40_000 }, () => {
+  const load = (f: string) => px(sharp(`test/fixtures/${f}.webp`)), no = [false, false, false, false, false], last = [false, false, false, false, true];
+  it('sees which enemy slot is open and lit', async () => {
+    const all = await refsAll(), r = readScreen(await load('legend-full'), all); expect([r.enemy.empty, r.enemy.active, r.mine.active]).toEqual([last, last, no]);
+    const c = readScreen(await load('legend-skins'), all); expect([c.enemy.empty, c.enemy.active, c.mine.active]).toEqual([no, no, no]);
+  });
+  it('tells a hero that left its slot from a slot behind another window', async () => {
+    const all = await refsAll(), memo: Memo = new Map(); readScreen(await load('legend-full'), all, memo);
+    const skins = readScreen(await load('legend-skins'), all, new Map(memo)); expect(skins.mine.changed).toEqual([true, true, true, true, true]);
+    const covered = readScreen(await load('legend-covered'), all, new Map(memo)); expect(covered.enemy.picks.slice(0, 3)).toEqual([null, null, null]); expect(covered.enemy.changed).toEqual(no); expect(covered.mine.changed).toEqual(no);
+  });
+  it('reads the names on the loading screen, and only there', async () => {
+    const all = await refsAll(), n = (x: Names | null) => x && [...x.top, ...x.bottom].map((i) => (i ? data.heroes.find((h) => h.id === i)!.name : null));
+    for (const h of [719, 640]) for (const quality of [90, 70]) expect(n(readNames(await px(sharp(await sharp('test/fixtures/loading.webp').resize({ height: h }).jpeg({ quality }).toBuffer())), all)), `${h}px q${quality}`).toEqual(['Belerick', 'Novaria', 'Lukas', 'Hanabi', 'Alpha', 'Sora', 'Dori', 'Tigreal', null, null]);
+    for (const f of ['legend-full', 'legend-covered', 'legend-skins']) expect(readNames(await load(f), all)).toBe(null);
+  });
+  it('never mixes up two printed names', async () => {
+    const { names: list } = await refsAll(), wrong: string[] = [];
+    for (const h of list) { const w = 156, rgb = new Float32Array(w * 28 * 3).fill(60); for (let y = 0; y < h.h; y++) for (let x = 0; x < h.w; x++) for (let c = 0; c < 3; c++) rgb[((y + 3) * w + x + 3) * 3 + c] = 60 + h.patch[y * h.w + x]! * 1500; const m = matchName({ w, h: 28, rgb, cw: 0, ch: 0, grey: rgb }, list); if (!sureName(m) || m.id !== h.id) wrong.push(`${data.heroes.find((x) => x.id === h.id)!.name} ${m?.score} ${m?.margin}`); }
+    expect(wrong).toEqual([]);
+  });
+});
+
 type Four = [mb: (number | null)[], eb?: (number | null)[], mp?: (number | null)[], ep?: (number | null)[]];
 const reading = (...[mb, eb = [], mp = [], ep = []]: Four): Reading => ({ mine: { bans: mb, picks: mp }, enemy: { bans: eb, picks: ep } });
 describe('tracking', () => {
@@ -115,4 +138,39 @@ describe('tracking', () => {
     expect(feed(t, a, reading([1, 99], [6])).id).toBe(a.id); const b = feed(t, a, reading([30, 31], [32])); expect(b.id).not.toBe(a.id); expect(b.slots).toEqual([30, 31, 32]);
   });
   it('leaves practice drafts alone', () => { const d = newDraft('epic', 'blue', true); expect(feed(new Tracker(1), d, reading([1, 2], [3, 4]))).toBe(d); });
+
+  // ----- what the player reported: a team mate asked for one hero and then took another -----
+  type Marks = { empty?: number[]; lit?: number[]; mine?: number[]; gone?: number[] };
+  const at = (list: number[] = []) => [1, 2, 3, 4, 5].map((n) => list.includes(n));
+  const marked = (four: Four, { empty, lit, mine, gone }: Marks): Reading => { const r = reading(...four); r.enemy.empty = at(empty); r.enemy.active = at(lit); r.mine.active = at(mine); r.mine.changed = at(gone); r.enemy.changed = at(); return r; };
+  const B: [number[], number[]] = [[1, 2, 3, 4], [5, 6, 7, 8]], ALL = [1, 2, 3, 4, 5];
+  it('ignores heroes that team mates only asked for', () => {
+    const t = new Tracker(1); let d = feed(t, null, marked([...B, [10, 11, 12, 13, 14], []], { empty: ALL }), 5); expect(picks(d, 'blue')).toEqual([]);
+    // The enemy's first two slots light up, so we picked first and only our first pick counts.
+    d = feed(t, d, marked([...B, [10, 11, 12, 13, 14], []], { empty: ALL, lit: [1, 2] }), 5); expect([d.mySide, picks(d, 'blue')]).toEqual(['blue', [10]]);
+    d = feed(t, d, marked([...B, [10, 11, 12, 13, 14], [20, 21]], { empty: [3, 4, 5] }), 5); expect(picks(d, 'blue')).toEqual([10, 11, 12]);
+    d = feed(t, d, marked([...B, [10, 30, 12, 13, 14], [20, 21]], { empty: [3, 4, 5], lit: [3, 4] }), 5); expect(picks(d, 'blue')).toEqual([10, 30, 12]);
+  });
+  it('knows the enemy picks first when only their first slot is lit, whatever our team asks for', () => {
+    const t = new Tracker(1); let d = feed(t, null, marked([...B, [10, 11, 12, 13, 14], []], { empty: ALL, lit: [1] }), 5); expect([d.mySide, picks(d, 'red')]).toEqual(['red', []]);
+    d = feed(t, d, marked([...B, [10, 11, 12, 13, 14], [20]], { empty: [2, 3, 4, 5] }), 5); expect([d.mySide, picks(d, 'red'), picks(d, 'blue')]).toEqual(['red', [10, 11], [20]]);
+  });
+  it('opens the slot again when the asked hero is gone and the new one cannot be named', () => {
+    const t = new Tracker(1), open = { empty: [5] }; let d = feed(t, null, marked([...B, [10, 11, 12, 13, 14], [20, 21, 22, 23]], open), 5); expect(picks(d, 'blue')).toEqual([10, 11, 12, 13, 14]);
+    const after = marked([...B, [null, 11, 12, 13, 14], [20, 21, 22, 23]], { ...open, gone: [1] }); d = feed(t, d, after, 2); expect(picks(d, 'blue')).toHaveLength(5); d = feed(t, d, after, 4); expect(picks(d, 'blue')).toEqual([11, 12, 13, 14]);
+  });
+  it('keeps every hero when skins appear after the last pick', () => {
+    const t = new Tracker(1); let d = feed(t, null, reading(...B, [10, 11, 12, 13, 14], [20, 21, 22, 23, 24]), 5); d = feed(t, d, marked([...B, [null, null, null, null, null], [20, 21, 22, 23, 24]], { gone: ALL }), 9); expect(picks(d, 'blue')).toEqual([10, 11, 12, 13, 14]);
+  });
+  it('corrects the line-up from the loading screen', () => {
+    const t = new Tracker(1); let d = feed(t, null, marked([...B, [10, 11, null, 13, 14], [20, 21, 22, 23]], { empty: [5] }), 5); expect(t.wantsNames(d)).toBe(true); expect(t.wantsNames(d, Date.now() + 5 * 60_000)).toBe(false);
+    const names: Names = { top: [11, 15, 16, 13, 14], bottom: [23, 20, 21, null, null] }; expect(t.confirm(d, names)).toBe(d); d = t.confirm(d, names);
+    expect(chosen(d, 'blue', 'pick').map((x) => x.hero)).toEqual([16, 11, 15, 13, 14]); expect(picks(d, 'red')).toEqual([20, 21, 22, 23]); expect(t.final).toBe(true); expect(t.wantsNames(d)).toBe(true);
+    const full: Names = { top: [24, 20, 21, 22, 23], bottom: [11, 15, 16, 13, 14] }; t.confirm(d, full); d = t.confirm(d, full); expect(picks(d, 'red')).toEqual([20, 21, 22, 23, 24]); expect(isDone(d)).toBe(true); expect(t.wantsNames(d)).toBe(false);
+  });
+  it('trusts a printed name over a misread ban', () => {
+    const t = new Tracker(1); let d = feed(t, null, reading(...B, [10, 11, 12], [20, 21]), 5); const n: Names = { top: [10, 11, 3, 13, 14], bottom: [20, 21, 22, 23, 24] }; t.confirm(d, n); d = t.confirm(d, n);
+    expect(picks(d, 'blue').sort()).toEqual([10, 11, 13, 14, 3]); expect(chosen(d, 'blue', 'ban').map((x) => x.hero)).toEqual([1, 2, 0, 4]);
+  });
+  it('does not touch the draft when the loading screen belongs to another match', () => { const t = new Tracker(1), d = feed(t, null, reading(...B, [10, 11], [20, 21]), 5), n: Names = { top: [30, 31, 32, 33, 34], bottom: [35, 36, 37, 38, 39] }; t.confirm(d, n); expect(t.confirm(d, n)).toBe(d); });
 });

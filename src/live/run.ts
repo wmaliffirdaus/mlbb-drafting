@@ -3,7 +3,7 @@ import type { Context } from '../engine/context';
 import { isDone } from '../engine/draft';
 import { get, set } from '../store';
 import { savedFrom } from '../ui/report';
-import { count, type Reading } from './layout';
+import { count, type Names, type Reading } from './layout';
 import { Tracker, swapSide } from './track';
 import { Reader, type Answer } from './reader';
 import { SHEET } from './sheet';
@@ -14,8 +14,8 @@ interface Screen { start(): void; stop(): void; running(): boolean; frame(): str
 declare global { interface Window { DraftScreen?: Screen } }
 export const screen = () => window.DraftScreen;
 
-export interface Live { on: boolean; saving: number; black: boolean; wide: boolean; /** Heroes readable right now. */ seen: number; /** We know which side the player is on. */ side: boolean; /** Why the last picture could not be read. */ error: string; /** Time to read one picture. */ ms: number; /** Size and reader of the last picture, shown while waiting so that problems can be reported. */ note: string }
-let live: Live = { on: false, saving: 0, black: false, wide: false, seen: 0, side: false, error: '', ms: 0, note: '' };
+export interface Live { on: boolean; saving: number; black: boolean; wide: boolean; /** Heroes readable right now. */ seen: number; /** We know which side the player is on. */ side: boolean; /** The loading screen has confirmed the line-up. */ final: boolean; /** Why the last picture could not be read. */ error: string; /** Time to read one picture. */ ms: number; /** Size and reader of the last picture, shown while waiting so that problems can be reported. */ note: string }
+let live: Live = { on: false, saving: 0, black: false, wide: false, seen: 0, side: false, final: false, error: '', ms: 0, note: '' };
 const listeners = new Set<() => void>();
 export const getLive = () => live;
 export function useLive(): Live {
@@ -40,30 +40,31 @@ export function startTracking(c: Context) {
   const open = () => { eyes = worker(); eyes.postMessage({ heroes } satisfies Ask); };
   const giveUp = () => { eyes?.terminate(); eyes = null; own ??= new Reader(heroes); };
   try { open(); } catch { giveUp(); }
-  const look = async (jpeg: string): Promise<Answer> => {
-    if (own) return own.read(jpeg);
+  const look = async (jpeg: string, names: boolean): Promise<Answer> => {
+    if (own) return own.read(jpeg, names);
     try {
       return await new Promise<Answer>((done, fail) => {
         const w = eyes!, late = setTimeout(() => fail(new Error('reader did not answer')), answered ? 15_000 : 25_000);
         w.onmessage = (e: MessageEvent<Reply>) => { clearTimeout(late); if ('failed' in e.data) fail(new Error(e.data.failed)); else { answered = true; done(e.data); } };
         w.onerror = (e) => { clearTimeout(late); fail(new Error(e.message || 'reader did not start')); };
-        w.postMessage({ jpeg } satisfies Ask);
+        w.postMessage({ jpeg, names } satisfies Ask);
       });
-    } catch (e) { console.warn('Reading moved to the page:', e); giveUp(); return own!.read(jpeg); }
+    } catch (e) { console.warn('Reading moved to the page:', e); giveUp(); return own!.read(jpeg, names); }
   };
   const tick = async () => {
     const next: Live = { ...live };
     try {
       next.on = app.running(); next.saving = app.samplesLeft();
       if (!next.on) { next.black = next.wide = false; next.seen = 0; next.error = ''; last = null; }
-      const jpeg = next.on ? app.frame() : '';
+      const jpeg = next.on ? app.frame() : ''; let names: Names | null = null;
       if (jpeg) {
         if (!next.note) update({ ...next, note: 'Getting ready' });
-        const a = await look(jpeg);
-        next.error = ''; next.ms = a.ms; next.note = `Checked ${a.size}, ${(a.ms / 1000).toFixed(1)} s${own ? ', page' : ''}`; next.black = a.black; next.wide = a.wide; last = a.reading; next.seen = count(last);
+        const a = await look(jpeg, tracker.wantsNames(get('draft')));
+        names = a.names; next.error = ''; next.ms = a.ms; next.note = `Checked ${a.size}, ${(a.ms / 1000).toFixed(1)} s${own ? ', page' : ''}`; next.black = a.black; next.wide = a.wide; last = a.reading; next.seen = count(last);
         // A reader that never finds anything may be broken without knowing it. The page's own way is slower but proven.
         if (next.seen || !next.wide) empty = 0; else if (!own && ++empty >= 12) giveUp();
       }
+      if (names) { const d = get('draft'), f = d && tracker.confirm(d, names); if (f && f !== d) set('draft', f); }
       // No new picture means the screen has not changed, so the last reading still holds.
       if (last) {
         const d = get('draft'), u = tracker.update(d, last);
@@ -74,7 +75,7 @@ export function startTracking(c: Context) {
         }
       }
     } catch (e) { next.error = String(e).replace(/^Error: /, '').slice(0, 120); }
-    next.side = tracker.sideKnown; update(next);
+    next.side = tracker.sideKnown; next.final = tracker.final; update(next);
     setTimeout(tick, 500);
   };
   void tick();

@@ -1,10 +1,10 @@
-import { readScreen, type Memo, type Reading, type Refs } from './layout';
+import { count, readNames, readScreen, type Memo, type Names, type Reading, type Refs } from './layout';
 import type { Pixels } from './match';
 import { refsFrom } from './sheet';
 
 /** Heroes in data order, and the address of the image that holds all their pictures. */
 export interface Heroes { ids: number[]; sheet: string }
-export interface Answer { black: boolean; wide: boolean; reading: Reading | null; ms: number; size: string }
+export interface Answer { black: boolean; wide: boolean; reading: Reading | null; names: Names | null; ms: number; size: string }
 
 /** On the page this uses a plain image and canvas, the one way known to work in every Android web view. */
 async function onPage(src: string): Promise<Pixels> {
@@ -33,8 +33,9 @@ export class Reader {
   private load() {
     return (this.refs ??= fromUrl(this.heroes.sheet).then((p) => refsFrom(p, this.heroes.ids)).catch((e) => { this.refs = null; throw new Error(`hero pictures did not load (${e})`); }));
   }
-  async read(jpeg: string): Promise<Answer> {
+  async read(jpeg: string, names: boolean): Promise<Answer> {
     const refs = await this.load(), t = performance.now(), p = await fromJpeg(jpeg), black = isBlack(p), wide = p.width > p.height;
-    return { black, wide, reading: wide && !black ? readScreen(p, refs, this.memo, page ? 250 : 1200) : null, ms: Math.round(performance.now() - t), size: `${p.width}x${p.height}` };
+    const reading = wide && !black ? readScreen(p, refs, this.memo, page ? 250 : 1200) : null;
+    return { black, wide, reading, names: names && reading && count(reading) < 2 ? readNames(p, refs) : null, ms: Math.round(performance.now() - t), size: `${p.width}x${p.height}` };
   }
 }
