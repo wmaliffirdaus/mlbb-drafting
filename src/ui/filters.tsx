@@ -14,14 +14,17 @@ export function Pop({ label, button, children, class: cls = '', on }: { label: s
     if (!open) return;
     const away = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    // The page or window can move while this is open, so keep measuring the space below the button.
+    const fit = () => setRoom(Math.max(120, innerHeight - btn.current!.getBoundingClientRect().bottom - 12));
+    fit(); addEventListener('scroll', fit, { passive: true }); addEventListener('resize', fit);
     document.addEventListener('pointerdown', away); document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
+    return () => { removeEventListener('scroll', fit); removeEventListener('resize', fit); document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
   }, [open]);
-  const toggle = () => { setRoom(Math.max(120, innerHeight - btn.current!.getBoundingClientRect().bottom - 20)); setOpen(!open); };
+  const toggle = () => setOpen(!open);
   return (
     <div class={`pop ${cls}`} ref={box}>
       <button ref={btn} type="button" class={`popbtn ${on ? 'on' : ''}`} aria-label={label} aria-expanded={open} onClick={toggle}>{button}</button>
-      {open && <div class="poppanel" role="group" aria-label={label} style={{ maxHeight: room }}>{children(close)}</div>}
+      {open && <div class="poppanel" role="group" aria-label={label} style={{ maxHeight: `${room}px` }}>{children(close)}</div>}
     </div>
   );
 }

@@ -35,7 +35,7 @@ export const Icon = ({ name, fill }: { name: keyof typeof PATHS; fill?: boolean 
 );
 
 export const Portrait = ({ hero, size, class: cls = '' }: { hero: Hero; size?: number; class?: string }) => (
-  <img class={`portrait ${cls}`} src={img(hero.img)} alt="" width={size ?? 72} height={size ?? 72} style={size ? { width: size, height: size } : undefined} loading="lazy" decoding="async" />
+  <img class={`portrait ${cls}`} src={img(hero.img)} alt="" width={size ?? 72} height={size ?? 72} loading="lazy" decoding="async" />
 );
 
 const BASIS: Record<Basis, [string, string]> = {

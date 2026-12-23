@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Lane, Side } from '../types';
 import { LANES, LANE_NAME } from '../engine/context';
-import { MODES, assignLanes, banGroup, blocked, choose, chosen, current, isDone, modeOf, newDraft, other, picks, picksLeft, replace, stepsOf, taken, undo, type Draft, type ModeId } from '../engine/draft';
+import { MODES, alsoBanning, assignLanes, banGroup, blocked, choose, chosen, current, isDone, modeOf, newDraft, other, picks, picksLeft, replace, seenBy, stepsOf, taken, undo, type Draft, type ModeId } from '../engine/draft';
 import { autoMove, avoid, suggestBans, suggestPicks, type Suggestion } from '../engine/recommend';
 import { useStore } from '../store';
 import { FilterBar, Pop, useFilters, type Filters } from './filters';
@@ -15,7 +15,7 @@ const SIDE: Record<Side, string> = { blue: 'Blue', red: 'Red' };
 
 function Setup({ onStart }: { onStart: (d: Draft) => void }) {
   const c = useEngine(); const [mode, setMode] = useState<ModeId>('mythic'); const [side, setSide] = useState<Side>('blue'); const [who, setWho] = useState<'me' | 'auto'>('me');
-  const steps = modeOf(mode).steps;
+  const steps = stepsOf({ mode, mySide: side, order: 3 });
   return (
     <main class="page setup-page">
       <h1>New draft</h1>
@@ -30,12 +30,12 @@ function Setup({ onStart }: { onStart: (d: Draft) => void }) {
   );
 }
 
-function Team({ d, side, onSlot, active }: { d: Draft; side: Side; onSlot: (i: number) => void; active: number[] }) {
+function Team({ d, side, onSlot, active, also }: { d: Draft; side: Side; onSlot: (i: number) => void; active: number[]; also: number[] }) {
   const c = useEngine(); const lanes = assignLanes(c, picks(d, side), d.lanes).lanes;
   const slot = (kind: 'pick' | 'ban') => chosen(d, side, kind).map(({ index, hero, step }) => {
     const h = hero ? c.hero(hero) : null; const skipped = hero === 0;
     return (
-      <li key={index}><button type="button" class={`slot ${kind} ${active.includes(index) ? 'active' : ''} ${h ? 'filled' : ''}`} disabled={hero === null} onClick={() => onSlot(index)} aria-label={`${SIDE[side]} ${kind} ${step.n}: ${h ? `${h.name}. Edit` : skipped ? 'skipped. Edit' : active.includes(index) ? 'choosing now' : 'empty'}`}>
+      <li key={index}><button type="button" class={`slot ${kind} ${active.includes(index) ? 'active' : also.includes(index) ? 'also' : ''} ${h ? 'filled' : ''}`} disabled={hero === null} onClick={() => onSlot(index)} aria-label={`${SIDE[side]} ${kind} ${step.n}: ${h ? `${h.name}. Edit` : skipped ? 'skipped. Edit' : active.includes(index) ? 'choosing now' : 'empty'}`}>
         {h ? <><Portrait hero={h} />{kind === 'ban' && <span class="strike" />}</> : <span class="ph">{skipped ? '–' : kind === 'pick' ? step.n : ''}</span>}
         {kind === 'pick' && h && <span class="lane">{LANE_NAME[lanes.get(h.id)!]}</span>}
       </button></li>
@@ -102,7 +102,7 @@ export function DraftPage() {
 
   useEffect(() => { // practice mode: the coach plays the other side after a short beat
     if (!d || !auto || !step) return;
-    const t = setTimeout(() => { setSelected([]); let x = d; for (let i = banGroup(d); i > 0; i--) x = choose(x, autoMove(c, x, step.side, step.kind, prefs.rank)); setD(x); }, 650);
+    const t = setTimeout(() => { setSelected([]); let x = d; for (let i = banGroup(d); i > 0; i--) x = choose(x, autoMove(c, seenBy(x), step.side, step.kind, prefs.rank)); setD(x); }, 650);
     return () => clearTimeout(t);
   }, [d, auto]);
 
@@ -113,6 +113,7 @@ export function DraftPage() {
   const editStep = editing !== null ? stepsOf(d)[editing]! : null; const turn = editStep ?? step;
   const together = editing !== null ? 1 : banGroup(d), gone = turn ? blocked(d, turn, editing ?? -1) : taken(d);
   const active = editing !== null ? [editing] : Array.from({ length: together }, (_, i) => d.slots.length + i);
+  const also = editing === null ? alsoBanning(d) : [], blind = editing === null && !!turn?.round, rounds = modeOf(d.mode).rounds?.length;
   // A third tap replaces the first of two choices.
   const toggle = (id: number) => setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id].slice(-together));
   const reset = () => { setD(null); setSelected([]); setEditing(null); setConfirmReset(false); scrollTo(0, 0); };
@@ -124,18 +125,18 @@ export function DraftPage() {
   };
   const done = isDone(d) && editing === null; const verb = turn?.kind === 'ban' ? 'Ban' : 'Pick';
   // While editing, advise as if that slot were still open.
-  const seen = editing !== null ? { ...d, slots: d.slots.map((s, i) => (i === editing ? 0 : s)) } : d;
+  const seen = editing !== null ? { ...d, slots: d.slots.map((s, i) => (i === editing ? 0 : s)) } : seenBy(d);
   const sheetHero = sheet !== null && d.slots[sheet] ? c.hero(d.slots[sheet]!) : null; const sheetStep = sheet !== null ? stepsOf(d)[sheet]! : null;
 
   return (
     <main class={`draft ${done ? 'is-done' : ''}`}>
       <div class="board">
-        <Team d={d} side="blue" onSlot={setSheet} active={active} />
-        <Team d={d} side="red" onSlot={setSheet} active={active} />
+        <Team d={d} side="blue" onSlot={setSheet} active={active} also={also} />
+        <Team d={d} side="red" onSlot={setSheet} active={active} also={also} />
         <div class="status">
         <WinBar d={d} />
         <div class={`turn ${turn && !done ? turn.side : ''}`} aria-live="polite">
-          <p>{done ? <strong>Draft complete</strong> : editing !== null ? <><strong>Changing {SIDE[turn!.side]} {turn!.kind} {turn!.n}</strong></> : <><strong>{SIDE[step!.side]} {step!.kind === 'ban' ? `bans${together > 1 ? ` ${together}` : ''}` : 'picks'}</strong> <span>{auto ? 'Coach is choosing' : step!.side === d.mySide ? 'Your turn' : 'Enter their choice'}, {d.slots.length + 1} of {stepsOf(d).length}</span></>}</p>
+          <p>{done ? <strong>Draft complete</strong> : editing !== null ? <><strong>Changing {SIDE[turn!.side]} {turn!.kind} {turn!.n}</strong></> : <><strong>{SIDE[step!.side]} {step!.kind === 'ban' ? `bans${together > 1 ? ` ${together}` : ''}` : 'picks'}</strong> <span>{blind ? <>Round {turn!.round} of {rounds}, {auto ? 'coach is choosing' : step!.side === d.mySide ? 'both teams ban now' : 'now enter their bans'}</> : <>{auto ? 'Coach is choosing' : step!.side === d.mySide ? 'Your turn' : 'Enter their choice'}, {d.slots.length + 1} of {stepsOf(d).length}</>}</span></>}</p>
           {editing !== null ? <button type="button" class="btn small" onClick={() => { setEditing(null); setSelected([]); }}>Cancel</button> : <>{!done && turn?.kind === 'ban' && !auto && <button type="button" class="btn small" aria-label="Skip ban" onClick={() => commit([0])}>Skip</button>}<button type="button" class="iconbtn" aria-label="Undo" disabled={!d.slots.length} onClick={back}><Icon name="undo" /></button>{done ? <button type="button" class="btn small" onClick={reset}>New draft</button> : <button type="button" class="iconbtn" aria-label="Reset" onClick={() => (d.slots.length ? setConfirmReset(true) : reset())}><Icon name="reset" /></button>}</>}
         </div>
         </div>
@@ -146,7 +147,7 @@ export function DraftPage() {
             <Pop class="right more" label="Other pages" button={<Icon name="more" />}>{() => <nav class="morelinks" aria-label="Other pages"><a href="#/heroes">Hero database</a><a href="#/meta">Meta</a><a href="#/saved">Saved</a></nav>}</Pop></div>
           {view === 'coach' && <FilterBar f={f} />}
           {view === 'coach' && turn && <Coach d={seen} side={turn.side} kind={turn.kind} f={f} selected={selected} onPick={toggle} />}
-          {view === 'heroes' && <HeroGrid f={f} gone={gone} used={taken(d)} selected={selected} onPick={toggle} />}
+          {view === 'heroes' && <HeroGrid f={f} gone={gone} used={blind ? gone : taken(d)} selected={selected} onPick={toggle} />}
           {view === 'teams' && <Compare d={d} />}
         </>}
       </div>

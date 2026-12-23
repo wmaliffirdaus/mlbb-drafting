@@ -6,7 +6,7 @@ import { validate } from '../scripts/validate.mjs';
 import { extractMechanics } from '../scripts/mechanics.mjs';
 import type { Bundle } from '../src/types';
 import { Context } from '../src/engine/context';
-import { MODES, assignLanes, banGroup, blocked, choose, chosen, current, isDone, modeOf, stepsOf, newDraft, picks, replace, undo, type Draft } from '../src/engine/draft';
+import { MODES, alsoBanning, assignLanes, banGroup, blocked, choose, chosen, current, isDone, modeOf, stepsOf, newDraft, picks, replace, seenBy, undo, type Draft } from '../src/engine/draft';
 import { edge, matchups, partners } from '../src/engine/matchup';
 import { metaTable, priorityBans, priorityPicks, underrated } from '../src/engine/meta';
 import { autoMove, avoid, suggestBans, suggestPicks } from '../src/engine/recommend';
@@ -46,12 +46,19 @@ describe('draft', () => {
     expect(sizes.map(() => { const n = banGroup(d); d = choose(d, 0); return n; })).toEqual(sizes); expect(banGroup(d)).toBe(1);
   });
   it('lets both ranked teams ban the same hero, but nobody pick it', () => {
-    let d = play(newDraft('epic', 'blue', false), ['Marcel', 'Dori', 'Marcel']); expect(() => play(d, ['Marcel'])).toThrow(); d = play(d, ['-', '-', '-']);
+    let d = play(newDraft('epic', 'blue', false), ['Marcel', 'Dori', 'Marcel']); expect(() => play(d, ['Marcel'])).toThrow(); d = play(d, ['-']);
+    expect(() => play(d, ['Marcel']), 'already revealed in round 1').toThrow(); d = play(d, ['-', '-']);
     expect(blocked(d, current(d)!).has(id('Marcel'))).toBe(true); expect(() => play(d, ['Marcel'])).toThrow();
     expect(() => play(newDraft('tournament', 'blue', false), ['Marcel', 'Marcel'])).toThrow();
   });
+  it('runs ranked bans in blind rounds, own team entered first', () => {
+    const red = newDraft('mythic', 'red', false); expect(stepsOf(red).map((s) => s.side[0]).join('')).toBe('rrbbrrbbrb' + 'brrbbrrbbr'); expect(alsoBanning(red)).toEqual([2, 3]);
+    const d = play(newDraft('mythic', 'blue', false), ['Marcel', 'Diggie']); expect(alsoBanning(d)).toEqual([]); expect(seenBy(d).slots).toEqual([0, 0]);
+    expect(suggestBans(c, seenBy(d), 'red', 'mythic', 5).map((s) => s.id)).toContain(id('Marcel'));
+    const next = play(d, ['Marcel', 'Kalea']); expect(seenBy(next).slots).toEqual(next.slots);
+  });
   it('keeps the old ban order for drafts saved before the change', () => {
-    const { order, ...old } = play(newDraft('mythic', 'blue', false), ['Marcel', 'Dori']); expect(order).toBe(2);
+    const { order, ...old } = play(newDraft('mythic', 'blue', false), ['Marcel', 'Dori']); expect(order).toBe(3);
     expect(chosen(old, 'red', 'ban')[0]!.hero).toBe(id('Dori')); expect(stepsOf(old).slice(0, 4).map((s) => s.side[0]).join('')).toBe('brbr');
   });
   it('splits the tournament draft into two phases', () => expect(modeOf('tournament').steps.map((s) => s.side[0] + s.kind[0]).join(' ')).toBe('bb rb bb rb bb rb bp rp rp bp bp rp rb bb rb bb rp bp bp rp'));
