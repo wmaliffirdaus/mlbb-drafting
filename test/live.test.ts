@@ -47,6 +47,13 @@ describe('real draft screens', { timeout: 40_000 }, () => {
       expect(names(readScreen(p, all)), `${h}px q${quality}`).toEqual({ mine: { bans: bans.mine, picks: mine }, enemy: { bans: bans.enemy, picks: enemy } });
     }
   });
+  it('leaves heroes in skins empty on the last screen, and never guesses', async () => {
+    expect(names(readScreen(await px(sharp('test/fixtures/legend-skins.webp')), await refsAll()))).toEqual({ mine: { bans: ['Diggie', 'Kaja', 'Phoveus', 'Dori', null], picks: [null, null, null, null, null] }, enemy: { bans: ['Obsidia', 'Thamuz', 'Sun', 'Argus', null], picks: [null, null, 'Natan', null, 'Sora'] } });
+  });
+  it('reads bans first and finishes the picks over the next pictures', async () => {
+    const all = await refsAll(), memo: Memo = new Map(), p = await px(sharp('test/fixtures/legend-full.webp')); const a = readScreen(p, all, memo, 0); expect(names(a).mine.bans).toEqual(bans.mine); expect(a.mine.picks).toEqual([null, null, null, null, null]);
+    let b = a; for (let i = 0; i < 12; i++) b = readScreen(p, all, memo, 40); expect(names(b).mine.picks).toEqual(mine); expect(names(b).enemy.picks[3]).toBe('Esmeralda');
+  });
   it('gives the same answer from memory, and notices a change', async () => {
     const all = await refsAll(), memo: Memo = new Map(), p = await px(sharp('test/fixtures/legend-full.webp')), q = await px(sharp('test/fixtures/legend-covered.webp')), a = readScreen(p, all, memo);
     const t0 = performance.now(); expect(readScreen(p, all, memo)).toEqual(a); const again = performance.now() - t0; expect(readScreen(q, all, memo)).toEqual(readScreen(q, all)); console.log(`repeat reading ${again.toFixed(0)} ms`);
