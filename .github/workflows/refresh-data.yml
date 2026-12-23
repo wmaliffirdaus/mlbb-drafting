@@ -15,6 +15,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
+      # The packed hero names are drawn with this font.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-liberation
       - run: npm ci
       # Stops here, and keeps the old data, if anything looks wrong.
       - run: npm run data:sync
@@ -25,5 +27,5 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add public/data public/img
+          git add public/data public/img src/live/reader.webp
           git diff --cached --quiet || (git commit -m 'Refresh game data' && git push)
