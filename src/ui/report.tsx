@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'preact/hooks';
-import type { Side } from '../types';
+import type { Rank, Side } from '../types';
+import type { Context } from '../engine/context';
 import { METRICS, METRIC_NAME, analyseTeam, type TeamReport } from '../engine/analysis';
 import { other, picks, type Draft } from '../engine/draft';
-import { useStore } from '../store';
+import { useStore, type SavedDraft } from '../store';
 import { whole, winChance } from '../engine/winrate';
 import { TeamBuilds } from './builds';
 import { BasisTag, Icon, Portrait, Reasons, Segments, useEngine } from './parts';
@@ -25,11 +26,13 @@ export function Compare({ d }: { d: Draft }) {
   return <section><div class="listhead"><h2>Teams so far</h2></div><Metrics {...r} /></section>;
 }
 
+export const savedFrom = (c: Context, d: Draft, rank: Rank): SavedDraft => ({ draft: d, estimate: winChance(c, d, rank)[d.mySide], savedAt: Date.now(), patch: c.data.meta.patch.version, name: picks(d, d.mySide).map((i) => c.hero(i).name).join(', ') });
+
 export function Report({ d }: { d: Draft }) {
   const c = useEngine(); const r = useReports(d); const [side, setSide] = useState<Side>(d.mySide); const [drafts, setDrafts] = useStore('drafts');
   const t = r[side], saved = drafts.some((x) => x.draft.id === d.id); const label = (s: Side) => (s === 'blue' ? 'Blue' : 'Red');
   const [prefs] = useStore('prefs'); const win = whole(winChance(c, d, prefs.rank)), gap = win.blue - win.red;
-  const save = () => setDrafts(saved ? drafts.filter((x) => x.draft.id !== d.id) : [{ draft: d, estimate: winChance(c, d, prefs.rank)[d.mySide], savedAt: Date.now(), patch: c.data.meta.patch.version, name: picks(d, d.mySide).map((i) => c.hero(i).name).join(', ') }, ...drafts]);
+  const save = () => setDrafts(saved ? drafts.filter((x) => x.draft.id !== d.id) : [savedFrom(c, d, prefs.rank), ...drafts]);
   return (
     <section class="report">
       <div class="score"><div class="blue"><b>{r.blue.grade}</b><span class="num">{r.blue.rating}</span></div><p><strong>{Math.abs(gap) <= 4 ? 'A close draft' : `${label(gap > 0 ? 'blue' : 'red')} has the ${Math.abs(gap) > 24 ? 'clearly ' : ''}better draft`}</strong><span class="muted">Estimated {Math.max(win.blue, win.red)}% to {Math.min(win.blue, win.red)}% from the draft alone. Execution decides matches.</span></p><div class="red"><b>{r.red.grade}</b><span class="num">{r.red.rating}</span></div></div>

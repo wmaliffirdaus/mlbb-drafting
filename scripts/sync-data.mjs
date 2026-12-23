@@ -64,7 +64,11 @@ const unwrap = (u) => { try { const x = new URL(u); return x.hostname === 'wsrv.
 const text = (s) => String(s ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
 const round = (n, d = 4) => Math.round(n * 10 ** d) / 10 ** d;
 
-async function image(url, rel, size) {
+/** Moonton's tall hero picture, cut to the part the game can show in a pick slot. 1 pixel here is 3 units in src/live/layout.ts. */
+const pickArt = (img) => img.resize(82, 133, { fit: 'fill' }).extract({ left: 0, top: 0, width: 82, height: 70 }).webp({ quality: 88 });
+const square = (size) => (img) => img.resize(size, size, { fit: 'cover' }).webp({ quality: 80 });
+
+async function image(url, rel, size, shape = square(size)) {
   const src = unwrap(url); const file = path.join(IMG, rel);
   if (!src) return '';
   // The source URL is part of the name so new artwork gets a new file and is never served stale.
@@ -77,7 +81,7 @@ async function image(url, rel, size) {
         const res = await fetch(src, { signal: AbortSignal.timeout(30_000) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         await mkdir(path.dirname(file), { recursive: true });
-        await sharp(Buffer.from(await res.arrayBuffer())).resize(size, size, { fit: 'cover' }).webp({ quality: 80 }).toFile(target);
+        await shape(sharp(Buffer.from(await res.arrayBuffer()))).toFile(target);
         lastError = null; break;
       } catch (e) { lastError = e; await sleep(700 * (a + 1)); }
     }
@@ -190,7 +194,7 @@ const heroes = await pool(raw, 8, async (r) => {
   return {
     id: r.id, name: h.name, title: text(h.story), roles: h.sortlabel.filter(Boolean), lanes: r.lanes, spec: (h.speciality ?? []).filter(Boolean),
     // Moonton's own 0-100 bars: durability, offense, control/ability effects, difficulty.
-    bars: h.abilityshow.map(Number), img: await image(h.head, `hero/${r.id}`, 144),
+    bars: h.abilityshow.map(Number), img: await image(h.head, `hero/${r.id}`, 144), art: await image(h.smallmap, `pick/${r.id}`, 0, pickArt),
     skills: skills.map(({ tags, ...s }) => s), mech: extractMechanics(h.name, skills), builds: lanes,
     patch: heroNotes.get(r.id) ?? null,
     good: rel('strong'), bad: rel('weak'), pair: rel('assist'),

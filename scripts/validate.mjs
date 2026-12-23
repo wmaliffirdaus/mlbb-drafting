@@ -18,6 +18,7 @@ export function validate(b) {
   ok(skew / cells < 0.02, `matchup table is not symmetric (${skew})`);
   ok(mate.length === vs.length, 'teammate table size');
   for (const h of b.heroes) {
+    ok(h.art, `${h.name || h.id}: no pick artwork`);
     ok(h.name && h.img && h.roles.length && h.lanes.length, `${h.name || h.id}: missing name, portrait, role or lane`);
     ok(h.good.ids.length && h.bad.ids.length, `${h.name}: no Good Against or Bad Against`);
     ok([...h.good.ids, ...h.bad.ids, ...h.pair.ids].every((i) => ids.has(i)), `${h.name}: unknown related hero`);

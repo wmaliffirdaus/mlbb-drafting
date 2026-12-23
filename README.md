@@ -65,6 +65,8 @@ The data service requires visible credit and allows non-commercial use only with
 `android/` is a small app that opens this site and, after the player agrees, lets it look at the screen during a draft. It only reads: it cannot tap, and it does not touch the game. Pictures stay on the phone.
 
 - Hero recognition and tracking live in `src/live/`, so most fixes reach the app through a normal site update.
-- `LAYOUT` in `src/live/layout.ts` is empty until the slot positions are measured on real draft screenshots. Until then the app can only show and save pictures.
+- `LAYOUT` in `src/live/layout.ts` holds the slot positions, measured on Legend draft screens from one phone. Bans are matched to the round hero icons and picks to the taller artwork in `public/img/pick`.
+- The app starts the draft, sets the mode from the number of bans and works out who picks first. Unsure readings are left empty, and corrections made by hand are never overwritten.
+- `test/fixtures` holds slot areas cut from real screens, without player names.
 - Build with JDK 17 or newer and the Android SDK (API 35): `cd android && gradle assembleDebug`.
 - Moonton has not said whether screen-reading helpers are allowed, so using it may put a game account at risk.

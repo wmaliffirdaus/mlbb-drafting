@@ -10,6 +10,8 @@ export interface Hero {
   /** Moonton's 0-100 bars: durability, offense, control, difficulty */
   bars: [number, number, number, number];
   img: string;
+  /** The picture the game shows in a pick slot, used to recognise picks. */
+  art: string;
   skills: { name: string; desc: string; cd: string }[];
   /** Read from the skill text. Each tag lists the skills it came from. */
   mech: { dmg: 'physical' | 'magic' | 'mixed'; tags: Record<string, string[]> };

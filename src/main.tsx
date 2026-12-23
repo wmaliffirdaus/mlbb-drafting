@@ -9,6 +9,7 @@ import { registerSW } from 'virtual:pwa-register';
 import type { Bundle } from './types';
 import { Context } from './engine/context';
 import { dropUnknown, useRoute } from './store';
+import { startTracking } from './live/run';
 import { DraftPage } from './ui/draft';
 import { HeroPage, HeroesPage, MetaPage, SavedPage } from './ui/pages';
 import { Engine, Icon } from './ui/parts';
@@ -25,7 +26,7 @@ applyUpdate = registerSW({
 
 function App() {
   const route = useRoute(); const [engine, setEngine] = useState<Context | null>(null); const [error, setError] = useState(false); const [update, setUpdate] = useState(false);
-  const load = () => { setError(false); fetch('data/mlbb.json').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then((b: Bundle) => { const c = new Context(b); dropUnknown((id) => c.byId.has(id)); setEngine(c); }).catch(() => setError(true)); };
+  const load = () => { setError(false); fetch('data/mlbb.json').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then((b: Bundle) => { const c = new Context(b); dropUnknown((id) => c.byId.has(id)); setEngine(c); startTracking(c); }).catch(() => setError(true)); };
   useEffect(() => { announce = () => setUpdate(true); load(); }, []);
   useEffect(() => { scrollTo(0, 0); }, [route.join('/')]);
   const at = route[0] === 'hero' ? 'heroes' : route[0] ?? '';

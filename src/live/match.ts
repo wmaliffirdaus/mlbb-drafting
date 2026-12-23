@@ -51,3 +51,58 @@ export function matchAt(p: Pixels, refs: Ref[], cx: number, cy: number, size: nu
 }
 /** An unsure reading is dropped: a gap is easy to fix, a wrong hero quietly spoils the advice. */
 export const sure = (m: Match | null): m is Match => !!m && m.score >= 0.72 && m.margin >= 0.08;
+
+// ---------- pick slots ----------
+/** Colours on a grid where one cell is 3 layout units, plus brightness at half that detail for the first search. */
+export interface Grid { w: number; h: number; rgb: Float32Array; cw: number; ch: number; grey: Float32Array }
+export interface PickRef { id: number; grids: Grid[] }
+
+function grid(w: number, h: number, rgb: Float32Array): Grid {
+  const cw = w >> 1, ch = h >> 1, grey = new Float32Array(cw * ch);
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { let s = 0; for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) { const k = ((y * 2 + j) * w + x * 2 + i) * 3; s += 0.3 * rgb[k]! + 0.59 * rgb[k + 1]! + 0.11 * rgb[k + 2]!; } grey[y * cw + x] = s / 4; }
+  return { w, h, rgb, cw, ch, grey };
+}
+/** Averages a rectangle of the picture down to w by h cells. */
+export function sample(p: Pixels, x0: number, y0: number, width: number, height: number, w: number, h: number): Grid | null {
+  if (x0 < 0 || y0 < 0 || x0 + width > p.width + 0.5 || y0 + height > p.height + 0.5) return null;
+  const rgb = new Float32Array(w * h * 3), sx = width / w, sy = height / h;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    // Partly covered pixels count for the part that is covered, so odd screen sizes stay sharp.
+    const l = x0 + x * sx, r = l + sx, t = y0 + y * sy, b = t + sy; let n = 0; const k = (y * w + x) * 3;
+    for (let py = Math.floor(t); py < Math.min(p.height, b); py++) for (let px = Math.floor(l); px < Math.min(p.width, r); px++) {
+      const a = (Math.min(b, py + 1) - Math.max(t, py)) * (Math.min(r, px + 1) - Math.max(l, px)); if (a <= 0) continue;
+      const i = (py * p.width + px) * 4; for (let c = 0; c < 3; c++) rgb[k + c]! += a * p.data[i + c]!; n += a;
+    }
+    for (let c = 0; c < 3; c++) rgb[k + c]! /= n || 1;
+  }
+  return grid(w, h, rgb);
+}
+export function makePickRef(id: number, p: Pixels): PickRef {
+  const rgb = new Float32Array(p.width * p.height * 3), flip = new Float32Array(rgb.length);
+  for (let y = 0; y < p.height; y++) for (let x = 0; x < p.width; x++) for (let c = 0; c < 3; c++) { const v = p.data[(y * p.width + x) * 4 + c]!; rgb[(y * p.width + x) * 3 + c] = v; flip[(y * p.width + p.width - 1 - x) * 3 + c] = v; }
+  // The game mirrors some heroes so that they face the middle.
+  return { id, grids: [grid(p.width, p.height, rgb), grid(p.width, p.height, flip)] };
+}
+/** Correlation of a prepared patch with the window of `ref` that starts at (ox, oy). */
+function windowScore(patch: Float32Array, pw: number, ph: number, ref: Float32Array, rw: number, ch: number, ox: number, oy: number): number {
+  let dotp = 0, spread = 0; const n = pw * ph;
+  for (let c = 0; c < ch; c++) {
+    let s = 0, q = 0;
+    for (let y = 0; y < ph; y++) { let i = (y * pw) * ch + c, j = ((oy + y) * rw + ox) * ch + c; for (let x = 0; x < pw; x++, i += ch, j += ch) { const v = ref[j]!; dotp += patch[i]! * v; s += v; q += v * v; } }
+    spread += q - (s * s) / n;
+  }
+  return spread > n * ch * 9 ? dotp / Math.sqrt(spread) : 0;
+}
+/** Best hero for a pick slot. The game moves each hero's picture a little to frame the face, so the position is searched. */
+export function matchPick(patch: Grid, refs: PickRef[]): Match | null {
+  const grey = unit(patch.grey.slice(), 1), rgb = unit(patch.rgb.slice(), 3); if (!grey.some((v) => v) || !rgb.some((v) => v)) return null;
+  const rough = refs.flatMap((r) => r.grids.map((g) => { let s = -1, x = 0, y = 0; for (let oy = 2; oy <= g.ch - patch.ch; oy++) for (let ox = 4; ox <= g.cw - patch.cw; ox++) { const v = windowScore(grey, patch.cw, patch.ch, g.grey, g.cw, 1, ox, oy); if (v > s) { s = v; x = ox; y = oy; } } return { id: r.id, g, s, x, y }; })).sort((a, b) => b.s - a.s).slice(0, 14);
+  const best = new Map<number, number>();
+  for (const { id, g, x, y } of rough) for (let oy = Math.max(0, y * 2 - 2); oy <= Math.min(g.h - patch.h, y * 2 + 2); oy++) for (let ox = Math.max(0, x * 2 - 2); ox <= Math.min(g.w - patch.w, x * 2 + 2); ox++) { const v = windowScore(rgb, patch.w, patch.h, g.rgb, g.w, 3, ox, oy); if (v > (best.get(id) ?? -1)) best.set(id, v); }
+  const [a, b] = [...best].sort((p, q) => q[1] - p[1]);
+  return a ? { id: a[0], score: a[1], margin: a[1] - (b?.[1] ?? 0) } : null;
+}
+export const surePick = (m: Match | null): m is Match => !!m && m.score >= 0.76 && m.margin >= 0.1;
+
+export const normal = (v: Float32Array) => unit(v.slice(), 1);
+export const alike = (a: Float32Array, b: Float32Array) => dot(a, b) > 0.995;
