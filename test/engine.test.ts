@@ -12,6 +12,7 @@ import { metaTable, priorityBans, priorityPicks, underrated } from '../src/engin
 import { autoMove, avoid, suggestBans, suggestPicks } from '../src/engine/recommend';
 import { I, adapted, buildsFor, counterItems, setupsFor } from '../src/engine/builds';
 import { METRICS, analyseTeam } from '../src/engine/analysis';
+import { trackRecord } from '../src/engine/record';
 import { safestPicks, whole, winChance, winWith } from '../src/engine/winrate';
 
 const data = JSON.parse(readFileSync('public/data/mlbb.json', 'utf8')) as Bundle;
@@ -108,6 +109,14 @@ describe('win estimate', () => {
   });
   it('matches the bar once the pick is made', () => expect(winWith(c, mid, 'blue', id('Saber'), 'mythic')).toBeCloseTo(winChance(c, play(mid, ['Saber']), 'mythic').blue, 6));
   it('lists safe picks that are open, fit a lane and are never high risk', () => { for (const dr of [mid, newDraft('mythic', 'red', false)]) for (const s of safestPicks(c, dr, dr.mySide, 'mythic')) { expect(dr.slots).not.toContain(s.id); expect(s.risk).not.toBe('high'); expect(s.reasons.length).toBeGreaterThan(0); expect(assignLanes(c, [...picks(dr, dr.mySide), s.id]).offRole).toEqual([]); } });
+});
+
+describe('track record', () => {
+  it('compares results with estimates and ignores drafts without both', () => {
+    const t = trackRecord([{ result: 'won', estimate: 0.6 }, { result: 'lost', estimate: 0.56 }, { result: 'won', estimate: 0.4 }, { result: 'lost', estimate: 0.5 }, { estimate: 0.7 }, { result: 'won' }]);
+    expect(t).toMatchObject({ played: 4, won: 2, ahead: { played: 2, won: 1 }, behind: { played: 1, won: 1 } }); expect(t.expected).toBeCloseTo(0.515, 6);
+    expect(trackRecord([]).played).toBe(0);
+  });
 });
 
 describe('builds', () => {

@@ -2,9 +2,10 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Rank } from './types';
 import type { Draft } from './engine/draft';
 import type { FullBuild } from './engine/builds';
+import type { Played } from './engine/record';
 
 export interface Prefs { rank: Rank; favourites: number[] }
-export interface SavedDraft { draft: Draft; savedAt: number; name: string; patch: string }
+export interface SavedDraft extends Played { draft: Draft; savedAt: number; name: string; patch: string }
 export interface SavedBuild { id: string; hero: number; build: FullBuild; savedAt: number; patch: string; against: number[] }
 interface Shape { prefs: Prefs; draft: Draft | null; drafts: SavedDraft[]; builds: SavedBuild[] }
 

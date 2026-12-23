@@ -4,7 +4,9 @@ import { LANE_NAME, HARD_CC, count, has, isBurst, isDurable, isMobile, isSquishy
 import { matchups, partners, type Edge, type Pair } from '../engine/matchup';
 import { metaTable, priorityBans, priorityPicks, underrated, type MetaRow, type Tier } from '../engine/meta';
 import { other, picks } from '../engine/draft';
-import { useStore } from '../store';
+import { ENOUGH, trackRecord, type Result } from '../engine/record';
+import { winChance } from '../engine/winrate';
+import { useStore, type SavedDraft } from '../store';
 import { RankSelect, useFilters } from './filters';
 import { BuildCards, BuildRow, Emblem } from './builds';
 import { BasisTag, ChangeTag, HeroGrid, Icon, Portrait, RANK_NAME, Reasons, Segments, TierTag, day, laneText, pct, useEngine } from './parts';
@@ -89,14 +91,28 @@ export function MetaPage() {
   );
 }
 
+function TrackRecord({ drafts }: { drafts: SavedDraft[] }) {
+  const t = trackRecord(drafts.filter((s) => !s.draft.practice)); if (!t.played) return null;
+  return (
+    <section class="block record" aria-label="Track record">
+      <dl class="stats"><div><dt>Played</dt><dd class="num">{t.played}</dd></div><div><dt>You won</dt><dd class="num">{pct(t.won / t.played, 0)}</dd></div><div><dt>Estimated</dt><dd class="num">{pct(t.expected, 0)}</dd></div></dl>
+      {(t.ahead.played > 0 || t.behind.played > 0) && <p>{t.ahead.played > 0 && `Draft in your favour: won ${t.ahead.won} of ${t.ahead.played}. `}{t.behind.played > 0 && `Draft against you: won ${t.behind.won} of ${t.behind.played}.`}</p>}
+      <p class="muted">{t.played < ENOUGH ? `Too few matches to judge the estimate yet. Around ${ENOUGH} gives a first idea.` : Math.abs(t.won / t.played - t.expected) < 1 / Math.sqrt(t.played) ? 'Your results are in line with the estimates so far.' : `You win ${t.won / t.played > t.expected ? 'more' : 'less'} than the drafts alone suggest.`}</p>
+    </section>
+  );
+}
+
 export function SavedPage() {
   const c = useEngine(); const [drafts, setDrafts] = useStore('drafts'); const [builds, setBuilds] = useStore('builds'); const [, setDraft] = useStore('draft'); const [prefs] = useStore('prefs'); const meta = c.data.meta;
+  // Tapping the same button again clears the result. Drafts saved before estimates were stored get one now.
+  const mark = (s: SavedDraft, r: Result) => setDrafts(drafts.map((x) => (x === s ? { ...x, result: x.result === r ? undefined : r, estimate: x.estimate ?? winChance(c, x.draft, prefs.rank)[x.draft.mySide] } : x)));
   const old = (p: string) => (p !== meta.patch.version ? <span class="change nerf">Patch {p}</span> : null);
   return (
     <main class="page">
       <h1>Saved</h1>
       <h2>Drafts</h2>
-      {drafts.length ? <ul class="savedlist">{drafts.map((s) => <li key={s.draft.id}><div class="faces">{(['blue', 'red'] as const).map((sd) => <span key={sd} class={sd}>{picks(s.draft, sd).map((i) => <Portrait key={i} hero={c.hero(i)} size={30} />)}</span>)}</div><p class="muted">{day(s.savedAt)} {old(s.patch)}</p><div class="actions"><button type="button" class="btn small" onClick={() => { setDraft(s.draft); location.hash = '#/'; }}>Open</button><button type="button" class="btn small" onClick={() => setDrafts(drafts.filter((x) => x !== s))}>Delete</button></div></li>)}</ul> : <p class="empty">Finish a draft and tap Save draft to keep it here.</p>}
+      <TrackRecord drafts={drafts} />
+      {drafts.length ? <ul class="savedlist">{drafts.map((s) => <li key={s.draft.id}><div class="faces">{(['blue', 'red'] as const).map((sd) => <span key={sd} class={sd}>{picks(s.draft, sd).map((i) => <Portrait key={i} hero={c.hero(i)} size={30} />)}</span>)}</div><p class="muted">{day(s.savedAt)}, you were {s.draft.mySide === 'blue' ? 'Blue' : 'Red'}{s.estimate !== undefined && `, estimate ${Math.round(s.estimate * 100)}%`} {old(s.patch)}</p><div class="actions">{s.draft.practice ? <span class="muted tag">Practice</span> : (['won', 'lost'] as const).map((r) => <button key={r} type="button" class={`btn small ${r}`} aria-pressed={s.result === r} onClick={() => mark(s, r)}>{r === 'won' ? 'Won' : 'Lost'}</button>)}<span class="gap" /><button type="button" class="btn small" onClick={() => { setDraft(s.draft); location.hash = '#/'; }}>Open</button><button type="button" class="btn small" onClick={() => setDrafts(drafts.filter((x) => x !== s))}>Delete</button></div></li>)}</ul> : <p class="empty">Finish a draft and tap Save draft to keep it here. After the match, mark it Won or Lost.</p>}
       <h2>Builds</h2>
       {builds.length ? builds.map((s) => { const h = c.hero(s.hero); return <article class="block" key={s.id}><header class="blockhead"><a class="who" href={`#/hero/${h.id}`}><Portrait hero={h} size={40} /><span><strong>{h.name}</strong><small>{s.build.title}, {LANE_NAME[s.build.lane]} {old(s.patch)}</small></span></a><button type="button" class="btn small" onClick={() => setBuilds(builds.filter((x) => x !== s))}>Delete</button></header>{[s.build.boots, ...s.build.core, ...s.build.fill].every((i) => c.data.items[i]) && c.data.emblems[s.build.source.emblem] && s.build.source.talents.every((t) => c.data.talents[t]) ? <><BuildRow build={s.build} enemies={s.against.filter((i) => c.byId.has(i))} /><Emblem emblem={s.build.source.emblem} talents={s.build.source.talents} spell={s.build.source.spell} /></> : <p class="muted">This build uses something that was removed from the game.</p>}</article>; }) : <p class="empty">Open a hero, go to Builds and tap Save.</p>}
       <h2>My heroes</h2>
