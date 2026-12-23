@@ -59,3 +59,12 @@ The data service requires visible credit and allows non-commercial use only with
 - `src/engine/`: draft rules, matchups, recommendations, builds, analysis. No UI code.
 - `src/ui/`: screens
 - `src/store.ts`: saved drafts, builds and preferences (this device only)
+
+## Android app (automatic tracking)
+
+`android/` is a small app that opens this site and, after the player agrees, lets it look at the screen during a draft. It only reads: it cannot tap, and it does not touch the game. Pictures stay on the phone.
+
+- Hero recognition and tracking live in `src/live/`, so most fixes reach the app through a normal site update.
+- `LAYOUT` in `src/live/layout.ts` is empty until the slot positions are measured on real draft screenshots. Until then the app can only show and save pictures.
+- Build with JDK 17 or newer and the Android SDK (API 35): `cd android && gradle assembleDebug`.
+- Moonton has not said whether screen-reading helpers are allowed, so using it may put a game account at risk.

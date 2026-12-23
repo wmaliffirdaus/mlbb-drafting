@@ -10,6 +10,7 @@ import { metaTable } from '../engine/meta';
 import { safestPicks, whole, winChance, winWith, type SafePick } from '../engine/winrate';
 import { Compare, Report } from './report';
 import { WinBar } from './winbar';
+import { LivePanel } from '../live/panel';
 
 const SIDE: Record<Side, string> = { blue: 'Blue', red: 'Red' };
 
@@ -19,6 +20,7 @@ function Setup({ onStart }: { onStart: (d: Draft) => void }) {
   return (
     <main class="page setup-page">
       <h1>New draft</h1>
+      <LivePanel />
       <p class="lead">Follow a real draft as it happens, or practise against the coach. Patch {c.data.meta.patch.version}, {c.data.heroes.length} heroes.</p>
       <fieldset><legend>Draft mode</legend><div class="choices">{MODES.map((m) => <label key={m.id} class="choice"><input type="radio" name="mode" checked={mode === m.id} onChange={() => setMode(m.id)} /><span><strong>{m.name}</strong><small>{m.note}</small></span></label>)}</div></fieldset>
       <fieldset><legend>Your side</legend><Segments label="Your side" value={side} onChange={setSide} options={[['blue', 'Blue, picks first'], ['red', 'Red, picks second']]} /></fieldset>
@@ -109,6 +111,9 @@ export function DraftPage() {
   // Opening a suggestion makes it taller, so keep all of it in view.
   useEffect(() => { const last = selected[selected.length - 1]; if (last) document.querySelector(`.suggestions [data-hero="${last}"][aria-pressed="true"]`)?.scrollIntoView({ block: 'nearest' }); }, [selected]);
 
+  // Live tracking can fill a slot while you are choosing. Drop choices that are no longer possible.
+  useEffect(() => { const now = d && editing === null ? current(d) : null; if (d && now) { const no = blocked(d, now), n = banGroup(d); setSelected((s) => (s.some((x) => no.has(x)) || s.length > n ? s.filter((x) => !no.has(x)).slice(-n) : s)); } }, [d?.slots]);
+
   if (!d) return <Setup onStart={(x) => { setView('coach'); setSelected([]); setD(x); scrollTo(0, 0); }} />;
   const editStep = editing !== null ? stepsOf(d)[editing]! : null; const turn = editStep ?? step;
   const together = editing !== null ? 1 : banGroup(d), gone = turn ? blocked(d, turn, editing ?? -1) : taken(d);
@@ -142,6 +147,7 @@ export function DraftPage() {
         </div>
       </div>
       <div class="panel">
+        <LivePanel />
         {done ? <Report d={d} /> : <>
           <div class="viewrow"><Segments label="View" value={view} onChange={setView} options={[['coach', 'Coach'], ['heroes', 'All heroes'], ['teams', 'Compare']]} />
             <Pop class="right more" label="Other pages" button={<Icon name="more" />}>{() => <nav class="morelinks" aria-label="Other pages"><a href="#/heroes">Hero database</a><a href="#/meta">Meta</a><a href="#/saved">Saved</a></nav>}</Pop></div>
