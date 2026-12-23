@@ -1,8 +1,13 @@
+import { execSync } from 'node:child_process';
 import preact from '@preact/preset-vite';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+// The commit date, so that the same commit always gives the same files.
+let version = ''; try { version = execSync('git log -1 --format=%cI', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { /* not a git checkout */ }
+
 export default defineConfig({
+  define: { __VERSION__: JSON.stringify(version) },
   base: './', // works at a domain root or in a sub-folder
   plugins: [
     preact(),

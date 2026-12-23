@@ -5,7 +5,7 @@ import { MODES, alsoBanning, assignLanes, banGroup, blocked, choose, chosen, cur
 import { autoMove, avoid, suggestBans, suggestPicks, type Suggestion } from '../engine/recommend';
 import { useStore } from '../store';
 import { FilterBar, Pop, useFilters, type Filters } from './filters';
-import { HeroGrid, Icon, Portrait, Reasons, Segments, Sheet, TierTag, laneText, useEngine } from './parts';
+import { HeroGrid, Icon, Portrait, Reasons, Segments, Sheet, TierTag, Version, laneText, useEngine } from './parts';
 import { metaTable } from '../engine/meta';
 import { safestPicks, whole, winChance, winWith, type SafePick } from '../engine/winrate';
 import { Compare, Report } from './report';
@@ -26,6 +26,7 @@ function Setup({ onStart }: { onStart: (d: Draft) => void }) {
       <p class="lead">{on ? 'Open your draft in Mobile Legends. It appears here after the first two bans.' : 'Tap Start and share your screen. The app then follows your draft for you.'}</p>
       <dl class="autolist"><div><dt>Draft mode</dt><dd>Set from the number of bans</dd></div><div><dt>Your side</dt><dd>Set at the first pick</dd></div><div><dt>Enemy choices</dt><dd>Read from the screen</dd></div></dl>
       <button type="button" class="btn wide" onClick={() => setManual(true)}>Set up by hand or practise</button>
+      <Version />
     </main>
   );
   return (

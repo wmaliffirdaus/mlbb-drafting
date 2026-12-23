@@ -9,7 +9,7 @@ import { winChance } from '../engine/winrate';
 import { useStore, type SavedDraft } from '../store';
 import { RankSelect, useFilters } from './filters';
 import { BuildCards, BuildRow, Emblem } from './builds';
-import { BasisTag, ChangeTag, HeroGrid, Icon, Portrait, RANK_NAME, Reasons, Segments, TierTag, day, laneText, pct, useEngine } from './parts';
+import { BasisTag, ChangeTag, HeroGrid, Icon, Portrait, RANK_NAME, Reasons, Segments, TierTag, Version, day, laneText, pct, useEngine } from './parts';
 
 export const HeroesPage = () => <main class="page"><div class="pagehead"><h1>Heroes</h1><RankSelect /></div><HeroGrid f={useFilters()} detail onPick={(id) => (location.hash = `#/hero/${id}`)} /></main>;
 
@@ -122,6 +122,7 @@ export function SavedPage() {
         <p>Data from <a href={meta.source.url} target="_blank" rel="noreferrer">{meta.source.name}</a>. Game data © Moonton. This is an unofficial fan project and is not affiliated with Moonton.</p>
         <ul class="plain"><li><BasisTag basis="measured" /> Real match statistics. Win, pick and ban rates cover only days since the current patch. Moonton does not publish the dates behind matchup and build figures.</li><li><BasisTag basis="official" /> Written or listed by Moonton.</li><li><BasisTag basis="mechanics" /> Worked out from the current skill descriptions.</li><li><BasisTag basis="estimate" /> This app's own judgement, such as tiers, scores and finishing items.</li></ul>
         <p class="muted">Updated {new Date(meta.updatedAt).toLocaleString()}. Rare hero pairings are scaled down because small samples swing by chance.</p>
+        <Version />
       </div>
     </main>
   );

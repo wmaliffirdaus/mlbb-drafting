@@ -5,35 +5,22 @@ import '@fontsource/barlow-condensed/latin-600.css';
 import './style.css';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { registerSW } from 'virtual:pwa-register';
 import type { Bundle } from './types';
 import { Context } from './engine/context';
 import { dropUnknown, get, useRoute } from './store';
 import { isDone } from './engine/draft';
 import { getLive, screen, startTracking } from './live/run';
+import { applyNow, watchUpdates } from './update';
 import { DraftPage } from './ui/draft';
 import { HeroPage, HeroesPage, MetaPage, SavedPage } from './ui/pages';
 import { Engine, Icon } from './ui/parts';
 
 const TABS = [['', 'Draft', 'draft'], ['heroes', 'Heroes', 'heroes'], ['meta', 'Meta', 'meta'], ['saved', 'Saved', 'saved']] as const;
 
-let applyUpdate: ((reload?: boolean) => Promise<void>) | null = null;
 let announce = () => {};
-/** Switches to the new version, then reloads. A page open since the first install gets no takeover signal, so watch the new worker itself. */
-async function applyNow() {
-  const next = (await navigator.serviceWorker.getRegistration())?.waiting;
-  if (!next) { location.reload(); return; }
-  next.addEventListener('statechange', () => { if (next.state === 'activated') location.reload(); });
-  void applyUpdate?.(true);
-}
-applyUpdate = registerSW({
-  onNeedRefresh: () => {
-    // The Android app updates itself, unless a draft is under way. Drafts are stored, and screen sharing carries on.
-    const d = get('draft'); if (screen() && getLive().seen === 0 && (!d?.slots.length || isDone(d))) void applyNow(); else announce();
-  },
-  // An installed app can stay open for days, so look for new patch data whenever it comes back to the front.
-  // The floating window may never be hidden or closed, so also look every few minutes.
-  onRegisteredSW: (_url, reg) => { if (!reg) return; const look = () => { if (!document.hidden && navigator.onLine) reg.update().catch(() => {}); }; document.addEventListener('visibilitychange', look); setInterval(look, 5 * 60_000); },
+watchUpdates(() => {
+  // The Android app updates itself, unless a draft is under way. Drafts are stored, and screen sharing carries on.
+  const d = get('draft'); if (screen() && getLive().seen === 0 && (!d?.slots.length || isDone(d))) void applyNow(); else announce();
 });
 
 function App() {

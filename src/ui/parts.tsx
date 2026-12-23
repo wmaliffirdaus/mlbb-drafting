@@ -1,10 +1,11 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
-import { useContext, useEffect, useMemo, useRef } from 'preact/hooks';
+import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Basis, Change, Hero, Rank, Reason } from '../types';
 import { Context, LANE_NAME } from '../engine/context';
 import { metaTable, type Tier } from '../engine/meta';
 import { useStore } from '../store';
+import { VERSION, checkNow } from '../update';
 import { FilterBar, type Filters } from './filters';
 
 export const Engine = createContext<Context>(null as unknown as Context);
@@ -93,4 +94,10 @@ export function HeroGrid({ f, onPick, gone, used = gone, selected = [], detail }
       ) : <p class="empty">{fav && !prefs.favourites.length ? 'You have no saved heroes yet. Open a hero and tap the star.' : 'No heroes match. Try clearing a filter.'}</p>}
     </section>
   );
+}
+
+/** Updates are silent in the Android app, so this shows which version is running and lets the player look for a newer one. */
+export function Version() {
+  const [note, setNote] = useState('');
+  return <p class="version"><span class="muted" role="status">{note || `Version ${VERSION}`}</span><button type="button" class="btn small" disabled={note === 'Checking'} onClick={() => { setNote('Checking'); void checkNow().then(setNote); }}>Check for update</button></p>;
 }
