@@ -21,6 +21,7 @@ export default defineConfig({
       workbox: {
         // Hero data, portraits and item icons are all stored on install, so the app works fully offline.
         globPatterns: ['**/*.{js,css,html,json,webp,png,svg,woff2}'],
+        globIgnores: ['**/node_modules/**/*', 'img/pick/**'], // packed into img/reader.webp
         maximumFileSizeToCacheInBytes: 5_000_000,
         cleanupOutdatedCaches: true,
       },

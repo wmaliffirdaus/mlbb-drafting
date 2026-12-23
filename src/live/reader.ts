@@ -1,7 +1,9 @@
 import { readScreen, type Memo, type Reading, type Refs } from './layout';
-import { makePickRef, makeRef, type Pixels } from './match';
+import type { Pixels } from './match';
+import { refsFrom } from './sheet';
 
-export interface HeroImage { id: number; img: string; art: string }
+/** Heroes in data order, and the address of the image that holds all their pictures. */
+export interface Heroes { ids: number[]; sheet: string }
 export interface Answer { black: boolean; wide: boolean; reading: Reading | null; ms: number; size: string }
 
 /** On the page this uses a plain image and canvas, the one way known to work in every Android web view. */
@@ -21,22 +23,15 @@ async function fromJpeg(b64: string): Promise<Pixels> {
   const raw = atob(b64), bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return inWorker(new Blob([bytes], { type: 'image/jpeg' }));
 }
-/** Loads a few at a time. A picture that will not load only costs that one hero. */
-async function each<T>(list: HeroImage[], url: (h: HeroImage) => string, make: (id: number, p: Pixels) => T): Promise<T[]> {
-  const out: T[] = []; let i = 0, why = '';
-  await Promise.all(Array.from({ length: 6 }, async () => { while (i < list.length) { const h = list[i++]!; if (!url(h)) continue; try { out.push(make(h.id, await fromUrl(url(h)))); } catch (e) { why = String(e); } } }));
-  if (out.length < list.length / 2) throw new Error(`hero pictures did not load (${why})`);
-  return out;
-}
 /** Some games block capture, and then every picture is black. */
 function isBlack(p: Pixels) { for (let i = 0; i < p.data.length; i += 4 * 97) if (p.data[i]! + p.data[i + 1]! + p.data[i + 2]! > 40) return false; return true; }
 
 /** Finds heroes in captured pictures. Works in a worker or on the page. */
 export class Reader {
   private refs: Promise<Refs> | null = null; private memo: Memo = new Map();
-  constructor(private readonly heroes: HeroImage[]) {}
+  constructor(private readonly heroes: Heroes) {}
   private load() {
-    return (this.refs ??= (async () => ({ heads: await each(this.heroes, (h) => h.img, makeRef), art: await each(this.heroes, (h) => h.art, makePickRef) }))().catch((e) => { this.refs = null; throw e; }));
+    return (this.refs ??= fromUrl(this.heroes.sheet).then((p) => refsFrom(p, this.heroes.ids)).catch((e) => { this.refs = null; throw new Error(`hero pictures did not load (${e})`); }));
   }
   async read(jpeg: string): Promise<Answer> {
     const refs = await this.load(), t = performance.now(), p = await fromJpeg(jpeg), black = isBlack(p), wide = p.width > p.height;

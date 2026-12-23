@@ -1,6 +1,6 @@
-import { Reader, type Answer, type HeroImage } from './reader';
+import { Reader, type Answer, type Heroes } from './reader';
 
-export type Ask = { heroes: HeroImage[] } | { jpeg: string };
+export type Ask = { heroes: Heroes } | { jpeg: string };
 export type Reply = Answer | { failed: string };
 let reader: Reader | null = null;
 addEventListener('message', async (e: MessageEvent<Ask>) => {

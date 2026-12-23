@@ -6,6 +6,7 @@ import { savedFrom } from '../ui/report';
 import { count, type Reading } from './layout';
 import { Tracker, swapSide } from './track';
 import { Reader, type Answer } from './reader';
+import { SHEET } from './sheet';
 import type { Ask, Reply } from './worker';
 
 /** Provided by the Android app only. In a browser this is missing and nothing here runs. */
@@ -33,7 +34,7 @@ let started = false;
 export function startTracking(c: Context) {
   const app = screen(); if (!app || started) return; started = true;
   let last: Reading | null = null;
-  const url = (f: string) => (f ? new URL(`img/${f}`, document.baseURI).href : ''), heroes = c.data.heroes.map((h) => ({ id: h.id, img: url(h.img), art: url(h.art) }));
+  const heroes = { ids: c.data.heroes.map((h) => h.id), sheet: new URL(SHEET, document.baseURI).href };
   // Reading a picture takes a while on a phone, so it happens off the main thread. If that fails, the page does it.
   let eyes: Worker | null = null, own: Reader | null = null, answered = false, empty = 0;
   const open = () => { eyes = worker(); eyes.postMessage({ heroes } satisfies Ask); };
@@ -43,7 +44,7 @@ export function startTracking(c: Context) {
     if (own) return own.read(jpeg);
     try {
       return await new Promise<Answer>((done, fail) => {
-        const w = eyes!, late = setTimeout(() => fail(new Error('reader did not answer')), answered ? 15_000 : 10_000);
+        const w = eyes!, late = setTimeout(() => fail(new Error('reader did not answer')), answered ? 15_000 : 25_000);
         w.onmessage = (e: MessageEvent<Reply>) => { clearTimeout(late); if ('failed' in e.data) fail(new Error(e.data.failed)); else { answered = true; done(e.data); } };
         w.onerror = (e) => { clearTimeout(late); fail(new Error(e.message || 'reader did not start')); };
         w.postMessage({ jpeg } satisfies Ask);
@@ -57,8 +58,9 @@ export function startTracking(c: Context) {
       if (!next.on) { next.black = next.wide = false; next.seen = 0; next.error = ''; last = null; }
       const jpeg = next.on ? app.frame() : '';
       if (jpeg) {
+        if (!next.note) update({ ...next, note: 'Getting ready' });
         const a = await look(jpeg);
-        next.error = ''; next.ms = a.ms; next.note = `${a.size}, ${(a.ms / 1000).toFixed(1)} s${own ? ', page' : ''}`; next.black = a.black; next.wide = a.wide; last = a.reading; next.seen = count(last);
+        next.error = ''; next.ms = a.ms; next.note = `Checked ${a.size}, ${(a.ms / 1000).toFixed(1)} s${own ? ', page' : ''}`; next.black = a.black; next.wide = a.wide; last = a.reading; next.seen = count(last);
         // A reader that never finds anything may be broken without knowing it. The page's own way is slower but proven.
         if (next.seen || !next.wide) empty = 0; else if (!own && ++empty >= 12) giveUp();
       }

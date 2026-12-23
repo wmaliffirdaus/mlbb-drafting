@@ -4,7 +4,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Bundle } from '../src/types';
 import { chosen, current, isDone, newDraft, picks, type Draft } from '../src/engine/draft';
 import { readScreen, type Memo, type Reading, type Refs } from '../src/live/layout';
-import { makePickRef, makeRef, matchAt, matchPick, sample, sure, surePick, type Pixels, type Ref } from '../src/live/match';
+import { SHEET, refsFrom } from '../src/live/sheet';
+import { makeRef, matchAt, matchPick, sample, sure, surePick, type Pixels, type Ref } from '../src/live/match';
 import { Tracker, swapSide } from '../src/live/track';
 
 const data = JSON.parse(readFileSync('public/data/mlbb.json', 'utf8')) as Bundle;
@@ -34,7 +35,7 @@ describe('portrait matching', { timeout: 40_000 }, () => {
   it('sees nothing in empty slots', async () => { const p = await screen([]); expect(sure(matchAt(p, refs, 300, 200, 40))).toBe(false); });
 });
 
-const refsAll = async (): Promise<Refs> => ({ heads: refs, art: await Promise.all(data.heroes.map(async (h) => makePickRef(h.id, await px(sharp(`public/img/${h.art}`))))) });
+const refsAll = async (): Promise<Refs> => refsFrom(await px(sharp(`public/${SHEET}`)), data.heroes.map((h) => h.id));
 const ID = (n: string | null) => (n ? data.heroes.find((h) => h.name === n)!.id : null);
 const names = (r: Reading) => { const f = (x: (number | null)[]) => x.map((i) => (i ? data.heroes.find((h) => h.id === i)!.name : null)); return { mine: { bans: f(r.mine.bans), picks: f(r.mine.picks) }, enemy: { bans: f(r.enemy.bans), picks: f(r.enemy.picks) } }; };
 describe('real draft screens', { timeout: 40_000 }, () => {
@@ -58,6 +59,9 @@ describe('real draft screens', { timeout: 40_000 }, () => {
   it('gives the same answer from memory, and notices a change', async () => {
     const all = await refsAll(), memo: Memo = new Map(), p = await px(sharp('test/fixtures/legend-full.webp')), q = await px(sharp('test/fixtures/legend-covered.webp')), a = readScreen(p, all, memo);
     const t0 = performance.now(); expect(readScreen(p, all, memo)).toEqual(a); const again = performance.now() - t0; expect(readScreen(q, all, memo)).toEqual(readScreen(q, all)); console.log(`repeat reading ${again.toFixed(0)} ms`);
+  });
+  it('has the right portrait for every hero in the packed image', async () => {
+    const { heads } = await refsAll(); for (const [i, h] of heads.entries()) { const best = refs.map((r) => ({ id: r.id, s: r.color.reduce((s, v, k) => s + v * h.color[k]!, 0) })).sort((a, b) => b.s - a.s)[0]!; expect([h.id, best.id]).toEqual([data.heroes[i]!.id, data.heroes[i]!.id]); expect(best.s).toBeGreaterThan(0.97); }
   });
   it('recognises every hero in a pick slot, mirrored or not', async () => {
     const { art } = await refsAll(); const wrong: string[] = []; let right = 0;

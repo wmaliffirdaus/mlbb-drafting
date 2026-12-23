@@ -9,7 +9,7 @@ export function LivePanel() {
   const text = !s.on ? 'Automatic tracking is off' : s.black ? 'The picture is black. The game or phone is blocking capture.' : s.error ? 'Could not read the screen' : s.seen ? 'Tracking' : 'Waiting for a draft';
   return (
     <section class="live" aria-label="Automatic tracking">
-      <p role="status"><strong>{text}</strong>{s.saving > 0 ? <span class="muted">Saving, {s.saving} left</span> : s.on && (s.error ? <span class="muted">{s.error}</span> : s.seen > 0 ? <span class="muted">{s.seen} heroes read</span> : s.note && <span class="muted">Checked {s.note}</span>)}{!s.on && <span class="muted">Tap Start and share your screen.</span>}</p>
+      <p role="status"><strong>{text}</strong>{s.saving > 0 ? <span class="muted">Saving, {s.saving} left</span> : s.on && (s.error ? <span class="muted">{s.error}</span> : s.seen > 0 ? <span class="muted">{s.seen} heroes read</span> : s.note && <span class="muted">{s.note}</span>)}{!s.on && <span class="muted">Tap Start and share your screen.</span>}</p>
       <div class="actions">
         {s.on && ours && <button type="button" class="btn small" onClick={swap} aria-label={s.side ? `You are ${d.mySide}. Swap sides` : 'Your side is found at the first pick. Swap sides'}>{!s.side ? 'Side: auto' : d.mySide === 'blue' ? 'You: Blue' : 'You: Red'}</button>}
         {s.on && <button type="button" class="btn small" onClick={() => app.saveSamples(s.saving ? 0 : SAMPLES)}>{s.saving ? 'End save' : 'Save pics'}</button>}

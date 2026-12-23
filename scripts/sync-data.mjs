@@ -4,6 +4,7 @@
 //
 // Source: Rone Arena API (https://arena.rone.dev), which re-serves Moonton's public hero stats.
 // Nothing here invents a number. If a check fails, the script exits without touching the old data.
+import { makeSheet } from './make-sheet.mjs';
 import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -222,4 +223,5 @@ if (problems.length) { console.error('Data rejected, existing files kept:\n- ' +
 await mkdir(OUT, { recursive: true });
 await writeFile(path.join(OUT, 'mlbb.json'), JSON.stringify(bundle));
 await writeFile(path.join(OUT, 'version.json'), JSON.stringify({ updatedAt: meta.updatedAt, patch: patch.version }));
+await makeSheet(path.resolve(OUT, '..'));
 log(`done: ${heroes.length} heroes, ${Object.keys(items).length} items`);
