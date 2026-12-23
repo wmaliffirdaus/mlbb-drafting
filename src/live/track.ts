@@ -22,7 +22,7 @@ export class Tracker {
   private wrote = new Map<string, number>();
   private draftId = '';
   private votes = new Map<string, Side>();
-  /** Votes from the lit slots, which show whose turn it is. These beat counting heroes. */
+  /** Votes from the enemy's lit slots and our own locks. These beat counting heroes. */
   private turns = new Map<number, Side>();
   private lastSeen = 0; private lastNames = '';
   /** The loading screen has confirmed this line-up. */
@@ -82,28 +82,19 @@ export class Tracker {
     if (this.sideFixed || d.mode === 'tournament') return d.mySide;
     this.readTurn(seen);
     const mine = seen.mine.picks.filter(Boolean).length, enemy = seen.enemy.picks.filter(Boolean).length;
-    // Team mates can show a hero they only asked for, so our own count means nothing before the enemy has picked.
+    // Without an enemy hero in view, that side may simply be hidden.
     if (enemy > 0 && Math.abs(mine - enemy) === 1) this.votes.set(`${mine}-${enemy}`, mine % 2 ? 'blue' : 'red');
     const all = [...(this.turns.size ? this.turns : this.votes).values()], blue = all.filter((v) => v === 'blue').length, red = all.length - blue;
     return blue > red ? 'blue' : red > blue ? 'red' : d.mySide;
   }
 
-  /** The team that picks first has turns that end at slots 1, 3 and 5. For the other team they end at 2, 4 and 5. */
+  /**
+   * While the enemy is picking, our own locks show who went first: turns end when the first team has 1, 3 or 5 heroes,
+   * and the second team 2, 4 or 5. This also works when the enemy's heroes are behind another window.
+   */
   private readTurn(seen: Reading) {
-    const last = (t: TeamReading) => (t.active ?? []).lastIndexOf(true) + 1, pair = (t: TeamReading, n: number) => !!t.active?.[n - 2];
-    const e = last(seen.enemy), m = last(seen.mine); let first: Side | null = null, at = 0;
-    // One lit enemy slot is enough when the slot after it is still waiting. For our own team we need to see both.
-    if (e && e < 5 && (pair(seen.enemy, e) || seen.enemy.empty?.[e])) { first = e % 2 ? 'red' : 'blue'; at = e; }
-    else if (e === 5 && pair(seen.enemy, 5)) { first = 'red'; at = 5; }
-    else if (!e && m && pair(seen.mine, m)) { first = m % 2 ? 'blue' : 'red'; at = 10 + m; }
-    const s = this.streak.get('turn'), n = first && s?.hero === at ? s.n + 1 : 1; this.streak.set('turn', { hero: first ? at : 0, n });
-    if (first && n >= this.need) this.turns.set(at, first);
-  }
-  /** Team mates can ask for a hero long before their turn, and the game shows it in their slot. That is not a pick yet. */
-  private tooEarly(steps: Step[], i: number, r: Reading): boolean {
-    const open = r.enemy.empty; if (!open?.length) return false;
-    if (!this.sideKnown && open.every(Boolean) && !r.mine.active?.[steps[i]!.n - 1]) return true;
-    return steps.some((s, j) => j < i && s.kind === 'pick' && s.side !== steps[i]!.side && open[s.n - 1]);
+    const n = seen.mine.locked ?? 0, at = seen.enemy.active?.some(Boolean) ? n : 0, s = this.streak.get('turn'), times = s?.hero === at ? s.n + 1 : 1;
+    this.streak.set('turn', { hero: at, n: times }); if (at && times >= this.need) this.turns.set(at, at % 2 ? 'blue' : 'red');
   }
   /**
    * Clears a hero that has left its slot while the draft is still going on: the player only asked for it, and then took
@@ -112,7 +103,7 @@ export class Tracker {
    */
   private drop(d: Draft, r: Reading, seen: Reading): Draft {
     const steps = stepsOf(d), same = steps.filter((s, i) => s.kind === 'ban' && d.slots[i] && seen[s.side === d.mySide ? 'mine' : 'enemy'].bans[s.n - 1] === d.slots[i]).length;
-    const going = same >= 2 && !!r.enemy.empty?.some(Boolean); let slots = d.slots;
+    const going = same >= 2 && [...(r.mine.empty ?? []), ...(r.enemy.empty ?? [])].some(Boolean); let slots = d.slots;
     steps.forEach((s, i) => {
       if (s.kind !== 'pick') return;
       const t = r[s.side === d.mySide ? 'mine' : 'enemy'], k = slotKey(s.side === d.mySide, s.kind, s.n), gone = going && !!slots[i] && this.wrote.get(k) === slots[i] && (t.changed?.[s.n - 1] || t.empty?.[s.n - 1]);
@@ -149,7 +140,6 @@ export class Tracker {
     const steps = stepsOf(d); let slots = d.slots, changed = false;
     steps.forEach((step, i) => {
       const mine = step.side === d.mySide, k = slotKey(mine, step.kind, step.n);
-      if (mine && step.kind === 'pick' && this.tooEarly(steps, i, r)) return;
       const hero = r[mine ? 'mine' : 'enemy'][step.kind === 'ban' ? 'bans' : 'picks'][step.n - 1] ?? null, now = slots[i] ?? 0;
       if (hero === null || hero === now) return;
       const n = this.streak.get(k)?.n ?? 0;

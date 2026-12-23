@@ -1,7 +1,7 @@
 /** Recognises hero portraits in a picture of the draft screen. Pure pixel maths, so it runs offline and in tests. */
 export interface Pixels { data: Uint8Array | Uint8ClampedArray; width: number; height: number }
 export interface Ref { id: number; color: Float32Array; grey: Float32Array }
-export interface Match { id: number; score: number; margin: number }
+export interface Match { id: number; score: number; margin: number; /** Pick slots only: strength of the picture compared with the original artwork. */ light?: number }
 
 const N = 14;
 /** Cells inside the round portrait. Corners show the screen behind it. */
@@ -97,11 +97,15 @@ function windowScore(patch: Float32Array, pw: number, ph: number, ref: Float32Ar
 export function matchPick(patch: Grid, refs: PickRef[]): Match | null {
   const grey = unit(patch.grey.slice(), 1), rgb = unit(patch.rgb.slice(), 3); if (!grey.some((v) => v) || !rgb.some((v) => v)) return null;
   const rough = refs.flatMap((r) => r.grids.map((g) => { let s = -1, x = 0, y = 0; for (let oy = 2; oy <= g.ch - patch.ch; oy++) for (let ox = 4; ox <= g.cw - patch.cw; ox++) { const v = windowScore(grey, patch.cw, patch.ch, g.grey, g.cw, 1, ox, oy); if (v > s) { s = v; x = ox; y = oy; } } return { id: r.id, g, s, x, y }; })).sort((a, b) => b.s - a.s).slice(0, 14);
-  const best = new Map<number, number>();
-  for (const { id, g, x, y } of rough) for (let oy = Math.max(0, y * 2 - 2); oy <= Math.min(g.h - patch.h, y * 2 + 2); oy++) for (let ox = Math.max(0, x * 2 - 2); ox <= Math.min(g.w - patch.w, x * 2 + 2); ox++) { const v = windowScore(rgb, patch.w, patch.h, g.rgb, g.w, 3, ox, oy); if (v > (best.get(id) ?? -1)) best.set(id, v); }
+  const best = new Map<number, number>(); let top = -1, light = 0; const mine = deviation(patch.rgb);
+  for (const { id, g, x, y } of rough) for (let oy = Math.max(0, y * 2 - 2); oy <= Math.min(g.h - patch.h, y * 2 + 2); oy++) for (let ox = Math.max(0, x * 2 - 2); ox <= Math.min(g.w - patch.w, x * 2 + 2); ox++) { const v = windowScore(rgb, patch.w, patch.h, g.rgb, g.w, 3, ox, oy); if (v > (best.get(id) ?? -1)) best.set(id, v); if (v > top) { top = v; light = (v * mine) / deviation(cutOut(g, ox, oy, patch.w, patch.h)); } }
   const [a, b] = [...best].sort((p, q) => q[1] - p[1]);
-  return a ? { id: a[0], score: a[1], margin: a[1] - (b?.[1] ?? 0) } : null;
+  return a ? { id: a[0], score: a[1], margin: a[1] - (b?.[1] ?? 0), light } : null;
 }
+/** Colour contrast, each channel around its own mean. */
+function deviation(rgb: Float32Array) { let sq = 0; const n = rgb.length / 3; for (let c = 0; c < 3; c++) { let s = 0, q = 0; for (let i = c; i < rgb.length; i += 3) { s += rgb[i]!; q += rgb[i]! ** 2; } sq += q - (s * s) / n; } return Math.sqrt(sq / rgb.length); }
+function cutOut(g: Grid, ox: number, oy: number, w: number, h: number) { const out = new Float32Array(w * h * 3); for (let y = 0; y < h; y++) out.set(g.rgb.subarray(((oy + y) * g.w + ox) * 3, ((oy + y) * g.w + ox + w) * 3), y * w * 3); return out; }
+export const contrast = (g: Grid) => deviation(g.rgb);
 export const surePick = (m: Match | null): m is Match => !!m && m.score >= 0.76 && m.margin >= 0.1;
 
 // ---------- names on the loading screen ----------

@@ -66,7 +66,7 @@ The data service requires visible credit and allows non-commercial use only with
 
 - Hero recognition and tracking live in `src/live/`, so most fixes reach the app through a normal site update.
 - `LAYOUT` in `src/live/layout.ts` holds the slot positions, measured on Legend draft screens from one phone. Bans are matched to the round hero icons and picks to the taller artwork in `public/img/pick`. The app loads both from one packed image, `src/live/reader.webp`; `npm run data:sync` rebuilds it, or run `node scripts/make-sheet.mjs`. That file also holds every hero name in Liberation Sans, so that font must be installed when it is rebuilt.
-- Heroes that team mates only asked for are ignored until it is their turn, judged by the enemy's open slots. After the draft the names on the loading screen (`LOADING`) correct the final picks, even under skins.
+- Heroes that team mates only asked for are ignored: until a slot is locked its panel is darker and the picture has about half its strength. After the draft the names on the loading screen (`LOADING`) correct the final picks, even under skins.
 - The app starts the draft, sets the mode from the number of bans and works out who picks first. Unsure readings are left empty, and corrections made by hand are never overwritten.
 - `test/fixtures` holds slot areas cut from real screens, without player names.
 - Build with JDK 17 or newer and the Android SDK (API 35): `cd android && gradle assembleDebug`.

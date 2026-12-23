@@ -82,13 +82,28 @@ describe('real draft screens', { timeout: 40_000 }, () => {
 describe('requests, turns and the loading screen', { timeout: 40_000 }, () => {
   const load = (f: string) => px(sharp(`test/fixtures/${f}.webp`)), no = [false, false, false, false, false], last = [false, false, false, false, true];
   it('sees which enemy slot is open and lit', async () => {
-    const all = await refsAll(), r = readScreen(await load('legend-full'), all); expect([r.enemy.empty, r.enemy.active, r.mine.active]).toEqual([last, last, no]);
-    const c = readScreen(await load('legend-skins'), all); expect([c.enemy.empty, c.enemy.active, c.mine.active]).toEqual([no, no, no]);
+    const all = await refsAll(), r = readScreen(await load('legend-full'), all); expect([r.enemy.empty, r.enemy.active, r.mine.locked]).toEqual([last, last, 5]);
+    const c = readScreen(await load('legend-skins'), all); expect([c.enemy.empty, c.enemy.active, c.mine.locked]).toEqual([no, no, 5]);
+  });
+  // Two of our players have locked in and two only ask for a hero. The app's own window hides the enemy.
+  it('tells locked heroes from heroes that were only asked for', async () => {
+    const all = await refsAll(); for (const h of [719, 640]) for (const quality of [90, 70]) {
+      const r = readScreen(await px(sharp(await sharp('test/fixtures/legend-request.webp').resize({ height: h }).jpeg({ quality }).toBuffer())), all);
+      expect(names(r).mine.picks, `${h}px q${quality}`).toEqual(['Alice', 'Hylos', null, null, null]); expect([r.mine.locked, r.mine.empty, r.enemy.active]).toEqual([2, [false, false, true, true, true], [false, true, false, false, false]]);
+    }
+    const t = new Tracker(), r = readScreen(await load('legend-request'), all); let d = t.update(null, r); for (let i = 0; i < 4; i++) d = t.update(d, r); expect([d!.mySide, t.sideKnown, picks(d!, 'red').length, picks(d!, 'blue').length]).toEqual(['red', true, 2, 0]);
+  });
+  it('adds an asked hero the moment it is locked, and never by its picture alone', async () => {
+    const all = await refsAll(), memo: Memo = new Map(), file = 'test/fixtures/legend-request.webp', k = 719 / 899, y = Math.round(398 * k), h = Math.round(92 * k), left = Math.round(150 * k), width = Math.round(120 * k);
+    const bright = await sharp(file).extract({ left, top: y, width, height: h }).linear(1.75, -5).png().toBuffer(), panel = (c: string) => ({ input: { create: { width: Math.round(84 * k), height: h, channels: 3 as const, background: c } }, left: 0, top: y });
+    expect(names(readScreen(await load('legend-request'), all, memo)).mine.picks[2]).toBe(null);
+    expect(names(readScreen(await px(sharp(await sharp(file).composite([{ input: bright, left, top: y }, panel('#142c53')]).png().toBuffer())), all, memo)).mine.picks).toEqual(['Alice', 'Hylos', 'Suyou', null, null]);
+    expect(names(readScreen(await px(sharp(await sharp(file).composite([panel('#111416')]).png().toBuffer())), all)).mine.picks).toEqual(['Alice', 'Hylos', null, null, null]);
   });
   it('tells a hero that left its slot from a slot behind another window', async () => {
     const all = await refsAll(), memo: Memo = new Map(); readScreen(await load('legend-full'), all, memo);
     const skins = readScreen(await load('legend-skins'), all, new Map(memo)); expect(skins.mine.changed).toEqual([true, true, true, true, true]);
-    const covered = readScreen(await load('legend-covered'), all, new Map(memo)); expect(covered.enemy.picks.slice(0, 3)).toEqual([null, null, null]); expect(covered.enemy.changed).toEqual(no); expect(covered.mine.changed).toEqual(no);
+    const covered = readScreen(await load('legend-covered'), all, new Map(memo)); expect(covered.enemy.picks.slice(0, 3)).toEqual([null, null, null]); expect(covered.enemy.changed).toEqual(no); expect(covered.enemy.hidden).toEqual([true, true, true, false, false]); expect(covered.mine.changed).toEqual(no);
   });
   it('reads the names on the loading screen, and only there', async () => {
     const all = await refsAll(), n = (x: Names | null) => x && [...x.top, ...x.bottom].map((i) => (i ? data.heroes.find((h) => h.id === i)!.name : null));
@@ -140,20 +155,19 @@ describe('tracking', () => {
   it('leaves practice drafts alone', () => { const d = newDraft('epic', 'blue', true); expect(feed(new Tracker(1), d, reading([1, 2], [3, 4]))).toBe(d); });
 
   // ----- what the player reported: a team mate asked for one hero and then took another -----
-  type Marks = { empty?: number[]; lit?: number[]; mine?: number[]; gone?: number[] };
+type Marks = { empty?: number[]; lit?: number[]; locked?: number; waiting?: number[]; gone?: number[] };
   const at = (list: number[] = []) => [1, 2, 3, 4, 5].map((n) => list.includes(n));
-  const marked = (four: Four, { empty, lit, mine, gone }: Marks): Reading => { const r = reading(...four); r.enemy.empty = at(empty); r.enemy.active = at(lit); r.mine.active = at(mine); r.mine.changed = at(gone); r.enemy.changed = at(); return r; };
+  const marked = (four: Four, { empty, lit, locked, waiting, gone }: Marks): Reading => { const r = reading(...four); r.enemy.empty = at(empty); r.enemy.active = at(lit); r.mine.empty = at(waiting); r.mine.changed = at(gone); r.enemy.changed = at(); if (locked !== undefined) r.mine.locked = locked; return r; };
   const B: [number[], number[]] = [[1, 2, 3, 4], [5, 6, 7, 8]], ALL = [1, 2, 3, 4, 5];
-  it('ignores heroes that team mates only asked for', () => {
-    const t = new Tracker(1); let d = feed(t, null, marked([...B, [10, 11, 12, 13, 14], []], { empty: ALL }), 5); expect(picks(d, 'blue')).toEqual([]);
-    // The enemy's first two slots light up, so we picked first and only our first pick counts.
-    d = feed(t, d, marked([...B, [10, 11, 12, 13, 14], []], { empty: ALL, lit: [1, 2] }), 5); expect([d.mySide, picks(d, 'blue')]).toEqual(['blue', [10]]);
-    d = feed(t, d, marked([...B, [10, 11, 12, 13, 14], [20, 21]], { empty: [3, 4, 5] }), 5); expect(picks(d, 'blue')).toEqual([10, 11, 12]);
-    d = feed(t, d, marked([...B, [10, 30, 12, 13, 14], [20, 21]], { empty: [3, 4, 5], lit: [3, 4] }), 5); expect(picks(d, 'blue')).toEqual([10, 30, 12]);
+  it('knows who went first from our own locks while the enemy picks', () => {
+    for (const [locked, side] of [[1, 'blue'], [2, 'red'], [3, 'blue'], [4, 'red'], [5, 'blue']] as const) { const t = new Tracker(1); expect(feed(t, null, marked([...B, ALL.slice(0, locked).map((x) => x + 20)], { lit: [2], locked }), 4).mySide, `${locked}`).toBe(side); expect(t.sideKnown).toBe(true); }
+    // Lit slots during the bans, before anyone has picked, say nothing.
+    const t = new Tracker(1); feed(t, null, marked([...B], { lit: [1, 2], locked: 0 }), 4); expect(t.sideKnown).toBe(false);
+    // Our locks beat a wrong guess from counting an enemy side that is half hidden.
+    const u = new Tracker(1); let d = feed(u, null, reading(...B, [21, 22], [31]), 4); expect(d.mySide).toBe('red'); d = feed(u, d, marked([...B, [21, 22, 23], [31]], { lit: [3], locked: 3 }), 4); expect(d.mySide).toBe('blue'); expect(picks(d, 'blue')).toEqual([21, 22, 23]);
   });
-  it('knows the enemy picks first when only their first slot is lit, whatever our team asks for', () => {
-    const t = new Tracker(1); let d = feed(t, null, marked([...B, [10, 11, 12, 13, 14], []], { empty: ALL, lit: [1] }), 5); expect([d.mySide, picks(d, 'red')]).toEqual(['red', []]);
-    d = feed(t, d, marked([...B, [10, 11, 12, 13, 14], [20]], { empty: [2, 3, 4, 5] }), 5); expect([d.mySide, picks(d, 'red'), picks(d, 'blue')]).toEqual(['red', [10, 11], [20]]);
+  it('takes back a hero whose slot turns out not to be locked', () => {
+    const t = new Tracker(1); let d = feed(t, null, reading(...B, [10, 11, 12], [20, 21]), 4); d = feed(t, d, marked([...B, [10, 11, null], [20, 21]], { waiting: [3, 4, 5] }), 5); expect(picks(d, 'blue')).toEqual([10, 11]);
   });
   it('opens the slot again when the asked hero is gone and the new one cannot be named', () => {
     const t = new Tracker(1), open = { empty: [5] }; let d = feed(t, null, marked([...B, [10, 11, 12, 13, 14], [20, 21, 22, 23]], open), 5); expect(picks(d, 'blue')).toEqual([10, 11, 12, 13, 14]);
