@@ -11,16 +11,27 @@ import { safestPicks, whole, winChance, winWith, type SafePick } from '../engine
 import { Compare, Report } from './report';
 import { WinBar } from './winbar';
 import { LivePanel } from '../live/panel';
+import { screen, useLive } from '../live/run';
 
 const SIDE: Record<Side, string> = { blue: 'Blue', red: 'Red' };
 
 function Setup({ onStart }: { onStart: (d: Draft) => void }) {
   const c = useEngine(); const [mode, setMode] = useState<ModeId>('mythic'); const [side, setSide] = useState<Side>('blue'); const [who, setWho] = useState<'me' | 'auto'>('me');
   const steps = stepsOf({ mode, mySide: side, order: 3 });
+  const app = screen(), { on } = useLive(); const [manual, setManual] = useState(false);
+  if (app && !manual) return (
+    <main class="page setup-page">
+      <h1>{on ? 'Ready for your draft' : 'New draft'}</h1>
+      <LivePanel />
+      <p class="lead">{on ? 'Open your draft in Mobile Legends. It appears here after the first two bans.' : 'Tap Start and share your screen. The app then follows your draft for you.'}</p>
+      <dl class="autolist"><div><dt>Draft mode</dt><dd>Set from the number of bans</dd></div><div><dt>Your side</dt><dd>Set at the first pick</dd></div><div><dt>Enemy choices</dt><dd>Read from the screen</dd></div></dl>
+      <button type="button" class="btn wide" onClick={() => setManual(true)}>Set up by hand or practise</button>
+    </main>
+  );
   return (
     <main class="page setup-page">
       <h1>New draft</h1>
-      <LivePanel />
+      {app && <button type="button" class="btn small" onClick={() => setManual(false)}>Back to automatic</button>}
       <p class="lead">Follow a real draft as it happens, or practise against the coach. Patch {c.data.meta.patch.version}, {c.data.heroes.length} heroes.</p>
       <fieldset><legend>Draft mode</legend><div class="choices">{MODES.map((m) => <label key={m.id} class="choice"><input type="radio" name="mode" checked={mode === m.id} onChange={() => setMode(m.id)} /><span><strong>{m.name}</strong><small>{m.note}</small></span></label>)}</div></fieldset>
       <fieldset><legend>Your side</legend><Segments label="Your side" value={side} onChange={setSide} options={[['blue', 'Blue, picks first'], ['red', 'Red, picks second']]} /></fieldset>
@@ -100,6 +111,7 @@ export function DraftPage() {
   const [view, setView] = useState<'coach' | 'heroes' | 'teams'>('coach'); const [selected, setSelected] = useState<number[]>([]);
   const [editing, setEditing] = useState<number | null>(null); const [sheet, setSheet] = useState<number | null>(null); const [confirmReset, setConfirmReset] = useState(false);
   const f = useFilters();
+  const live = useLive(), watching = live.on && !!d && !d.practice;
   const step = d ? current(d) : null; const auto = !!d?.practice && !!step && step.side !== d.mySide && editing === null;
 
   useEffect(() => { // practice mode: the coach plays the other side after a short beat
@@ -141,7 +153,7 @@ export function DraftPage() {
         <div class="status">
         <WinBar d={d} />
         <div class={`turn ${turn && !done ? turn.side : ''}`} aria-live="polite">
-          <p>{done ? <strong>Draft complete</strong> : editing !== null ? <><strong>Changing {SIDE[turn!.side]} {turn!.kind} {turn!.n}</strong></> : <><strong>{SIDE[step!.side]} {step!.kind === 'ban' ? `bans${together > 1 ? ` ${together}` : ''}` : 'picks'}</strong> <span>{blind ? <>Round {turn!.round} of {rounds}, {auto ? 'coach is choosing' : step!.side === d.mySide ? 'both teams ban now' : 'now enter their bans'}</> : <>{auto ? 'Coach is choosing' : step!.side === d.mySide ? 'Your turn' : 'Enter their choice'}, {d.slots.length + 1} of {stepsOf(d).length}</>}</span></>}</p>
+          <p>{done ? <strong>Draft complete</strong> : editing !== null ? <><strong>Changing {SIDE[turn!.side]} {turn!.kind} {turn!.n}</strong></> : <><strong>{SIDE[step!.side]} {step!.kind === 'ban' ? `bans${together > 1 ? ` ${together}` : ''}` : 'picks'}</strong> <span>{blind ? <>Round {turn!.round} of {rounds}, {auto ? 'coach is choosing' : step!.side === d.mySide ? 'both teams ban now' : watching ? 'reading their bans' : 'now enter their bans'}</> : <>{auto ? 'Coach is choosing' : step!.side === d.mySide ? 'Your turn' : watching ? 'Enemy is choosing' : 'Enter their choice'}, {d.slots.length + 1} of {stepsOf(d).length}</>}</span></>}</p>
           {editing !== null ? <button type="button" class="btn small" onClick={() => { setEditing(null); setSelected([]); }}>Cancel</button> : <>{!done && turn?.kind === 'ban' && !auto && <button type="button" class="btn small" aria-label="Skip ban" onClick={() => commit([0])}>Skip</button>}<button type="button" class="iconbtn" aria-label="Undo" disabled={!d.slots.length} onClick={back}><Icon name="undo" /></button>{done ? <button type="button" class="btn small" onClick={reset}>New draft</button> : <button type="button" class="iconbtn" aria-label="Reset" onClick={() => (d.slots.length ? setConfirmReset(true) : reset())}><Icon name="reset" /></button>}</>}
         </div>
         </div>

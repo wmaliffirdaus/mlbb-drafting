@@ -25,6 +25,8 @@ export class Tracker {
   private votes = new Map<string, Side>();
   /** Set once the player has swapped sides by hand. */
   sideFixed = false;
+  /** False until the first picks show who goes first, or the player has said so. */
+  get sideKnown() { return this.sideFixed || this.votes.size > 0; }
   constructor(private readonly need = 2, private readonly startMode: ModeId = 'mythic') {}
 
   /** Returns the same object when nothing changed, and a draft with a new id when a new match has started. */

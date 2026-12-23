@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'preact/hooks';
 import type { Context } from '../engine/context';
 import { isDone } from '../engine/draft';
 import { get, set } from '../store';
@@ -11,15 +12,20 @@ interface Screen { start(): void; stop(): void; running(): boolean; frame(): str
 declare global { interface Window { DraftScreen?: Screen } }
 export const screen = () => window.DraftScreen;
 
-export interface Live { on: boolean; saving: number; black: boolean; wide: boolean; /** Heroes readable right now. */ seen: number }
-let live: Live = { on: false, saving: 0, black: false, wide: false, seen: 0 };
+export interface Live { on: boolean; saving: number; black: boolean; wide: boolean; /** Heroes readable right now. */ seen: number; /** We know which side the player is on. */ side: boolean }
+let live: Live = { on: false, saving: 0, black: false, wide: false, seen: 0, side: false };
 const listeners = new Set<() => void>();
 export const getLive = () => live;
-export const onLive = (f: () => void) => { listeners.add(f); return () => void listeners.delete(f); };
+export function useLive(): Live {
+  const [, redraw] = useState(0);
+  useEffect(() => { const f = () => redraw((n) => n + 1); listeners.add(f); return () => void listeners.delete(f); }, []);
+  return live;
+}
+function update(next: Live) { if (JSON.stringify(next) !== JSON.stringify(live)) { live = next; listeners.forEach((f) => f()); } }
 
 const worker = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 const tracker = new Tracker();
-export function swap() { const d = get('draft'); if (!d) return; tracker.sideFixed = true; set('draft', swapSide(d)); }
+export function swap() { const d = get('draft'); if (!d) return; tracker.sideFixed = true; set('draft', swapSide(d)); update({ ...live, side: true }); }
 
 let started = false;
 /** Watches for as long as the app is open, on every page. */
@@ -54,7 +60,7 @@ export function startTracking(c: Context) {
         }
       }
     } catch { /* one unreadable picture: try the next */ }
-    if (JSON.stringify(next) !== JSON.stringify(live)) { live = next; listeners.forEach((f) => f()); }
+    next.side = tracker.sideKnown; update(next);
     setTimeout(tick, 500);
   };
   void tick();

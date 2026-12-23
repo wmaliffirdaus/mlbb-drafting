@@ -166,3 +166,4 @@ p.muted + .suggestions { margin-top: 8px; }
 .faces > span { min-width: 0; } .faces .portrait { flex: 0 1 30px; min-width: 0; height: auto; aspect-ratio: 1; }
 .savedlist li { grid-template-columns: minmax(0, 1fr); }
 .live { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; margin: 8px 0; border-radius: 12px; background: var(--raise); } .live p { flex: 1 1 92px; margin: 0; line-height: 1.2; } .live p .muted { display: block; font-size: 13px; } .live .actions { margin: 0; gap: 6px; flex-wrap: nowrap; } .live .btn { white-space: nowrap; }
+.autolist { margin: 12px 0 16px; } .autolist div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); } .autolist dt { font-weight: 600; } .autolist dd { margin: 0; color: var(--mute); text-align: right; }
