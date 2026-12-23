@@ -13,8 +13,8 @@ interface Screen { start(): void; stop(): void; running(): boolean; frame(): str
 declare global { interface Window { DraftScreen?: Screen } }
 export const screen = () => window.DraftScreen;
 
-export interface Live { on: boolean; saving: number; black: boolean; wide: boolean; /** Heroes readable right now. */ seen: number; /** We know which side the player is on. */ side: boolean; /** Why the last picture could not be read. */ error: string; /** Time to read one picture. */ ms: number }
-let live: Live = { on: false, saving: 0, black: false, wide: false, seen: 0, side: false, error: '', ms: 0 };
+export interface Live { on: boolean; saving: number; black: boolean; wide: boolean; /** Heroes readable right now. */ seen: number; /** We know which side the player is on. */ side: boolean; /** Why the last picture could not be read. */ error: string; /** Time to read one picture. */ ms: number; /** Size and reader of the last picture, shown while waiting so that problems can be reported. */ note: string }
+let live: Live = { on: false, saving: 0, black: false, wide: false, seen: 0, side: false, error: '', ms: 0, note: '' };
 const listeners = new Set<() => void>();
 export const getLive = () => live;
 export function useLive(): Live {
@@ -35,7 +35,7 @@ export function startTracking(c: Context) {
   let last: Reading | null = null;
   const url = (f: string) => (f ? new URL(`img/${f}`, document.baseURI).href : ''), heroes = c.data.heroes.map((h) => ({ id: h.id, img: url(h.img), art: url(h.art) }));
   // Reading a picture takes a while on a phone, so it happens off the main thread. If that fails, the page does it.
-  let eyes: Worker | null = null, own: Reader | null = null;
+  let eyes: Worker | null = null, own: Reader | null = null, answered = false, empty = 0;
   const open = () => { eyes = worker(); eyes.postMessage({ heroes } satisfies Ask); };
   const giveUp = () => { eyes?.terminate(); eyes = null; own ??= new Reader(heroes); };
   try { open(); } catch { giveUp(); }
@@ -43,12 +43,12 @@ export function startTracking(c: Context) {
     if (own) return own.read(jpeg);
     try {
       return await new Promise<Answer>((done, fail) => {
-        const w = eyes!, late = setTimeout(() => fail(new Error('reader did not answer')), 45_000);
-        w.onmessage = (e: MessageEvent<Reply>) => { clearTimeout(late); if ('failed' in e.data) fail(new Error(e.data.failed)); else done(e.data); };
+        const w = eyes!, late = setTimeout(() => fail(new Error('reader did not answer')), answered ? 15_000 : 10_000);
+        w.onmessage = (e: MessageEvent<Reply>) => { clearTimeout(late); if ('failed' in e.data) fail(new Error(e.data.failed)); else { answered = true; done(e.data); } };
         w.onerror = (e) => { clearTimeout(late); fail(new Error(e.message || 'reader did not start')); };
         w.postMessage({ jpeg } satisfies Ask);
       });
-    } catch (e) { giveUp(); throw e; }
+    } catch (e) { console.warn('Reading moved to the page:', e); giveUp(); return own!.read(jpeg); }
   };
   const tick = async () => {
     const next: Live = { ...live };
@@ -58,7 +58,9 @@ export function startTracking(c: Context) {
       const jpeg = next.on ? app.frame() : '';
       if (jpeg) {
         const a = await look(jpeg);
-        next.error = ''; next.ms = a.ms; next.black = a.black; next.wide = a.wide; last = a.reading; next.seen = count(last);
+        next.error = ''; next.ms = a.ms; next.note = `${a.size}, ${(a.ms / 1000).toFixed(1)} s${own ? ', page' : ''}`; next.black = a.black; next.wide = a.wide; last = a.reading; next.seen = count(last);
+        // A reader that never finds anything may be broken without knowing it. The page's own way is slower but proven.
+        if (next.seen || !next.wide) empty = 0; else if (!own && ++empty >= 12) giveUp();
       }
       // No new picture means the screen has not changed, so the last reading still holds.
       if (last) {
