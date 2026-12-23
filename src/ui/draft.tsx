@@ -7,7 +7,8 @@ import { useStore } from '../store';
 import { FilterBar, Pop, useFilters, type Filters } from './filters';
 import { HeroGrid, Icon, Portrait, Reasons, Segments, Sheet, TierTag, Version, laneText, useEngine } from './parts';
 import { metaTable } from '../engine/meta';
-import { safestPicks, whole, winChance, winWith, type SafePick } from '../engine/winrate';
+import { bestPicks } from '../engine/winrate';
+import { BestList } from './best';
 import { Compare, Report } from './report';
 import { WinBar } from './winbar';
 import { LivePanel } from '../live/panel';
@@ -70,21 +71,6 @@ function SuggestionList({ rows, selected, onPick, label }: { rows: Suggestion[];
 }
 
 const RISK = { low: 'Low risk', some: 'Some risk', high: 'High risk' };
-/** Safest picks, with the win estimate each one would lead to. Rows link to the hero while it is not your turn. */
-function SafeList({ d, rows, selected, onPick }: { d: Draft; rows: SafePick[]; selected: number[]; onPick?: (id: number) => void }) {
-  const c = useEngine(); const [prefs] = useStore('prefs'); const table = metaTable(c, prefs.rank);
-  const now = whole(winChance(c, d, prefs.rank))[d.mySide];
-  return <ol class="suggestions" aria-label="Safest picks">{rows.map((s) => {
-    const h = c.hero(s.id), on = selected.includes(s.id), after = Math.round(winWith(c, d, d.mySide, s.id, prefs.rank) * 100);
-    const body = <><Portrait hero={h} size={56} /><span class="sbody">
-      <span class="shead"><strong>{h.name}</strong><TierTag tier={table.get(h.id)?.tier} /><span class="muted">{laneText(h)}</span><b class={`after num ${after > now ? 'pos' : ''}`}><span class="sr">Win estimate after this pick: </span>{after}%</b></span>
-      <Reasons items={s.reasons.slice(0, on ? 3 : 2)} />
-      <span class={`risk ${s.risk}`}><b>{RISK[s.risk]}</b>{s.caution && (on || s.risk !== 'low') && <span> {s.caution.text}</span>}</span>
-    </span></>;
-    return <li key={s.id}>{onPick ? <button type="button" data-hero={s.id} aria-pressed={on} onClick={() => onPick(s.id)}>{body}</button> : <a href={`#/hero/${s.id}`}>{body}</a>}</li>;
-  })}</ol>;
-}
-
 function Coach({ d, side, kind, selected, onPick, f }: { d: Draft; side: Side; kind: 'ban' | 'pick'; selected: number[]; onPick: (id: number) => void; f: Filters }) {
   const c = useEngine(); const [prefs] = useStore('prefs'); const { lane, fav } = f;
   const me = side === d.mySide, myPick = me && kind === 'pick';
@@ -92,16 +78,16 @@ function Coach({ d, side, kind, selected, onPick, f }: { d: Draft; side: Side; k
   const mineToo = (s: { id: number }) => inLane(s) && (!fav || prefs.favourites.includes(s.id));
   const all = useMemo(() => (myPick ? [] : (kind === 'ban' ? suggestBans : suggestPicks)(c, d, side, prefs.rank, 134)), [c, d, side, kind, prefs.rank]);
   const bad = useMemo(() => (kind === 'pick' ? avoid(c, d, side, prefs.rank, 30) : []), [c, d, side, kind, prefs.rank]).filter(inLane).slice(0, 4);
-  const safe = useMemo(() => safestPicks(c, d, d.mySide, prefs.rank, 134), [c, d, prefs.rank]);
-  const safeRows = safe.filter(mineToo).slice(0, myPick ? 7 : 3), rows = all.filter(inLane).slice(0, 7);
-  const [note, title] = picks(d, other(d.mySide)).length ? ['Strong into the enemy picks so far, and hard for them to counter later.', 'Safest picks against this team'] : ['The enemy has not picked yet. These are strong and have few open counters.', 'Safest picks for you'];
+  const best = useMemo(() => bestPicks(c, d, d.mySide, prefs.rank, 134), [c, d, prefs.rank]);
+  const bestRows = best.filter(mineToo).slice(0, myPick ? 7 : 3), rows = all.filter(inLane).slice(0, 7);
+  const [note, title] = picks(d, other(d.mySide)).length ? ['Highest win chance first. Heroes that lose to the enemy picks come last.', 'Best picks against this team'] : ['The enemy has not picked yet. Low risk means few strong counters are still open.', 'Best picks for you'];
   const none = <p class="empty">{fav && !prefs.favourites.length ? 'You have no saved heroes yet. Open a hero and tap the star.' : 'None of these heroes are still open. Try another lane.'}</p>;
   return (
     <section class="coach">
       <div class="listhead lead1"><h2>{myPick ? title : kind === 'ban' ? (me ? 'Best bans for you' : `Bans ${SIDE[side]} may want`) : `Picks ${SIDE[side]} may want`}</h2></div>
-      {myPick ? <><p class="muted note">{note} The percentage is your win estimate after the pick.</p>{safeRows.length ? <SafeList d={d} rows={safeRows} selected={selected} onPick={onPick} /> : none}</>
+      {myPick ? <><p class="muted note">{note} The percentage is your win estimate after the pick.</p>{bestRows.length ? <BestList d={d} rows={bestRows} selected={selected} onPick={onPick} /> : none}</>
         : rows.length ? <SuggestionList label="Suggestions" rows={rows} selected={selected} onPick={onPick} /> : none}
-      {!myPick && picksLeft(d, d.mySide) > 0 && <><div class="listhead"><h2>{title}</h2></div><p class="muted note">For your next pick. {note}</p>{safeRows.length ? <SafeList d={d} rows={safeRows} selected={[]} /> : none}</>}
+      {!myPick && picksLeft(d, d.mySide) > 0 && <><div class="listhead"><h2>{title}</h2></div><p class="muted note">For your next pick. {note}</p>{bestRows.length ? <BestList d={d} rows={bestRows} selected={[]} /> : none}</>}
       {bad.length > 0 && <><div class="listhead"><h2>{me ? 'Avoid against this team' : 'Weak against your team'}</h2></div><SuggestionList label="Heroes to avoid" rows={bad} selected={selected} onPick={onPick} /></>}
     </section>
   );
@@ -122,7 +108,7 @@ export function DraftPage() {
   }, [d, auto]);
 
   // Opening a suggestion makes it taller, so keep all of it in view.
-  useEffect(() => { const last = selected[selected.length - 1]; if (last) document.querySelector(`.suggestions [data-hero="${last}"][aria-pressed="true"]`)?.scrollIntoView({ block: 'nearest' }); }, [selected]);
+  useEffect(() => { const last = selected[selected.length - 1]; if (last) document.querySelector(`.suggestions [data-hero="${last}"][aria-pressed="true"]`)?.parentElement?.scrollIntoView({ block: 'nearest' }); }, [selected]);
 
   // Live tracking can fill a slot while you are choosing. Drop choices that are no longer possible.
   useEffect(() => { const now = d && editing === null ? current(d) : null; if (d && now) { const no = blocked(d, now), n = banGroup(d); setSelected((s) => (s.some((x) => no.has(x)) || s.length > n ? s.filter((x) => !no.has(x)).slice(-n) : s)); } }, [d?.slots]);

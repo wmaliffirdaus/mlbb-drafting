@@ -60,7 +60,13 @@ export function matchups(c: Context, id: number, n = 8) {
 
 export interface Pair { a: number; b: number; points: number; measured: number | null; reasons: Reason[] }
 
+const pairCache = new WeakMap<Context, Map<string, Pair>>();
+/** How well a and b do in one team. */
 export function pairing(c: Context, aId: number, bId: number): Pair {
+  let m = pairCache.get(c); if (!m) pairCache.set(c, (m = new Map()));
+  const key = `${aId}:${bId}`; let p = m.get(key); if (!p) m.set(key, (p = judgePair(c, aId, bId))); return p;
+}
+function judgePair(c: Context, aId: number, bId: number): Pair {
   const a = c.hero(aId), b = c.hero(bId);
   const measured = c.together(aId, bId);
   const reasons: Reason[] = []; let extra = 0;

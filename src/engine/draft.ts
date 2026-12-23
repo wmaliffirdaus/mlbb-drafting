@@ -111,3 +111,8 @@ export function assignLanes(c: Context, heroes: number[], fixed: Record<number, 
   const lanes = new Map(heroes.map((h, i) => [h, best[i]!]));
   return { lanes, offRole: heroes.filter((h) => !fixed[h] && !c.hero(h).lanes.includes(lanes.get(h)!)), open: LANES.filter((l) => !best.includes(l)) };
 }
+/** The draft as if this team took this hero with its next pick. */
+export function withPick(d: Draft, side: Side, hero: number): Draft {
+  const steps = stepsOf(d), at = steps.findIndex((s, i) => s.kind === 'pick' && s.side === side && !d.slots[i]); if (at < 0) return d;
+  return { ...d, slots: Array.from({ length: Math.max(d.slots.length, at + 1) }, (_, i) => (i === at ? hero : d.slots[i] ?? 0)) };
+}

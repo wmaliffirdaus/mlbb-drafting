@@ -3,7 +3,7 @@ import { Context, hardCc, isDurable } from './context';
 import { assignLanes, other, picks, picksLeft, stepsOf, taken, type Draft } from './draft';
 import { edge, pairing, type Edge } from './matchup';
 import { metaTable } from './meta';
-import { suggestPicks, type Suggestion } from './recommend';
+import { suggestPicks } from './recommend';
 
 /**
  * Estimated chance of winning from the draft alone.
@@ -98,32 +98,49 @@ export const whole = (w: WinEstimate) => { const blue = Math.round(w.blue * 100)
 
 /** Compared with the other heroes still open, because every hero has some counter. */
 export type Risk = 'low' | 'some' | 'high';
-export interface SafePick extends Suggestion { risk: Risk; caution: Reason | null }
+export interface BestPick {
+  id: number; /** Our win estimate after this pick. */ win: number; risk: Risk; caution: Reason | null; reasons: Reason[];
+  /** What this hero adds to our side of the estimate, in the same points. */
+  parts: { counter: number; synergy: number; heroes: number; shape: number };
+  /** Every enemy picked so far, best matchup first. */
+  against: { id: number; points: number; /** Win rate points measured in real matches. */ measured: number | null; /** What the skills or Moonton's lists say, when it agrees with the points. */ reason: Reason | null }[];
+  /** Loses to the enemy picks taken together, however strong the hero is this patch. */
+  countered: boolean;
+  /** Plays a lane the team still needs. */
+  fits: boolean;
+}
+/** From here on a matchup is called good or bad. */
+export const CLEAR = 0.7;
 
 /**
- * Picks that are strong now and hard to punish later. Raw value is the same measure as the win estimate. It then
- * loses points for the worst enemy matchup and for popular counters the enemy could still pick.
+ * Picks with the highest win estimate first, for the lanes still open. A hero who loses to the enemy picks overall, or who is easy to punish with
+ * picks the enemy still has, comes after all others, so a strong patch alone never puts anyone on top.
  */
-export function safestPicks(c: Context, d: Draft, side: Side, rank: Rank, n = 7): SafePick[] {
+export function bestPicks(c: Context, d: Draft, side: Side, rank: Rank, n = 7): BestPick[] {
   const mine = picks(d, side), enemy = picks(d, other(side)), gone = taken(d), meta = metaTable(c, rank);
   const why = new Map(suggestPicks(c, d, side, rank, c.data.heroes.length).map((s) => [s.id, s.reasons]));
-  const base = shape(c, mine, d.lanes), toCome = picksLeft(d, other(side)), pressure = Math.min(1, toCome / 3);
+  const base = shape(c, mine, d.lanes), off = assignLanes(c, mine, d.lanes).offRole.length, toCome = picksLeft(d, other(side)), pressure = Math.min(1, toCome / 3);
   const foeLanes = assignLanes(c, enemy).open;
   const pool = toCome ? c.data.heroes.filter((h) => !gone.has(h.id) && (meta.get(h.id)?.pick ?? 0) >= 0.004 && h.lanes.some((l) => foeLanes.includes(l))) : [];
   const rows = c.data.heroes.filter((h) => !gone.has(h.id)).map((h) => {
-    const now = enemy.map((e) => ({ e: edge(c, h.id, e), v: duel(c, h.id, e) })).sort((a, b) => a.v - b.v);
+    const now = enemy.map((e) => ({ e: edge(c, h.id, e), v: duel(c, h.id, e) })).sort((a, b) => b.v - a.v);
     const later = pool.filter((x) => x.id !== h.id).map((x) => ({ e: edge(c, h.id, x.id), v: duel(c, h.id, x.id) })).sort((a, b) => a.v - b.v).slice(0, 3);
-    const worst = Math.min(0, now[0]?.v ?? 0), exposed = later.length ? (Math.min(0, sum(later.map((x) => x.v)) / later.length)) * pressure : 0;
-    const value = strength(c, h.id, rank) + sum(now.map((x) => x.v)) + sum(mine.map((m) => duo(c, h.id, m))) + shape(c, [...mine, h.id], d.lanes) - base;
+    const last = now[now.length - 1], worst = Math.min(0, last?.v ?? 0), exposed = later.length ? (Math.min(0, sum(later.map((x) => x.v)) / later.length)) * pressure : 0;
     const danger = Math.min(worst, exposed);
-    const bad = worst <= exposed ? now[0] : later[0];
+    const bad = worst <= exposed ? last : later[0];
     const reason = danger < -0.6 ? bad?.e.reasons[0] : undefined;
     const caution = reason ? { ...reason, text: worst <= exposed ? reason.text : `${c.hero(bad!.e.b).name} is still open. ${reason.text}` } : null;
-    return { id: h.id, score: value + worst + exposed * 1.5, reasons: why.get(h.id) ?? [], danger, caution };
+    const total = sum(now.map((x) => x.v));
+    return {
+      id: h.id, win: winWith(c, d, side, h.id, rank), reasons: why.get(h.id)?.length ? why.get(h.id)! : [{ text: `Wins ${((meta.get(h.id)?.win ?? 0) * 100).toFixed(1)}% of matches this patch.`, basis: 'measured' as const, weight: 0 }], danger, caution, countered: total < -CLEAR, fits: assignLanes(c, [...mine, h.id], d.lanes).offRole.length <= off,
+      parts: { counter: total * HOLD, synergy: sum(mine.map((m) => duo(c, h.id, m))) * HOLD, heroes: strength(c, h.id, rank) * HOLD, shape: (shape(c, [...mine, h.id], d.lanes) - base) * HOLD },
+      // A reason that points the other way would only confuse.
+      against: now.map(({ e, v }) => ({ id: e.b, points: v, measured: e.measured, reason: e.points * v > 0 ? e.reasons.find((r) => r.basis !== 'measured') ?? null : null })),
+    };
   });
   const scale = rows.map((r) => r.danger).sort((a, b) => b - a);
   const [low, some] = [0.4, 0.75].map((q) => scale[Math.floor(scale.length * q)]!) as [number, number];
   const rate = (x: number): Risk => (x >= low || x > -0.6 ? 'low' : x >= some ? 'some' : 'high');
-  // A high-risk hero is never called safe while there is another option.
-  return rows.map(({ danger, ...r }) => { const risk = rate(danger); return { ...r, risk, score: r.score - (risk === 'low' ? 0 : 1.5) }; }).sort((a, b) => +(a.risk === 'high') - +(b.risk === 'high') || b.score - a.score).slice(0, n);
+  const group = (r: BestPick) => (!r.fits ? 3 : r.risk === 'high' ? 2 : r.countered ? 1 : 0);
+  return rows.map(({ danger, ...r }): BestPick => ({ ...r, risk: rate(danger) })).sort((a, b) => group(a) - group(b) || b.win - a.win).slice(0, n);
 }

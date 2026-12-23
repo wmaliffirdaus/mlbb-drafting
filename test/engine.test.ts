@@ -6,7 +6,7 @@ import { validate } from '../scripts/validate.mjs';
 import { extractMechanics } from '../scripts/mechanics.mjs';
 import type { Bundle } from '../src/types';
 import { Context } from '../src/engine/context';
-import { MODES, alsoBanning, assignLanes, banGroup, blocked, choose, chosen, current, isDone, modeOf, stepsOf, newDraft, picks, replace, seenBy, undo, type Draft } from '../src/engine/draft';
+import { MODES, alsoBanning, assignLanes, banGroup, blocked, choose, chosen, current, isDone, modeOf, stepsOf, newDraft, picks, replace, seenBy, undo, withPick, type Draft } from '../src/engine/draft';
 import { edge, matchups, partners } from '../src/engine/matchup';
 import { metaTable, priorityBans, priorityPicks, underrated } from '../src/engine/meta';
 import { autoMove, avoid, suggestBans, suggestPicks } from '../src/engine/recommend';
@@ -14,7 +14,7 @@ import { I, adapted, buildsFor, counterItems, setupsFor } from '../src/engine/bu
 import { METRICS, analyseTeam } from '../src/engine/analysis';
 import { trackRecord } from '../src/engine/record';
 import { EVEN, percent, stageReport, stageSummary } from '../src/engine/stages';
-import { safestPicks, whole, winChance, winWith } from '../src/engine/winrate';
+import { bestPicks, whole, winChance, winWith } from '../src/engine/winrate';
 
 const data = JSON.parse(readFileSync('public/data/mlbb.json', 'utf8')) as Bundle;
 const c = new Context(data);
@@ -109,7 +109,20 @@ describe('win estimate', () => {
     expect(winWith(c, mid, 'blue', id('Saber'), 'mythic')).toBeGreaterThan(winWith(c, mid, 'blue', id('Fanny'), 'mythic'));
   });
   it('matches the bar once the pick is made', () => expect(winWith(c, mid, 'blue', id('Saber'), 'mythic')).toBeCloseTo(winChance(c, play(mid, ['Saber']), 'mythic').blue, 6));
-  it('lists safe picks that are open, fit a lane and are never high risk', () => { for (const dr of [mid, newDraft('mythic', 'red', false)]) for (const s of safestPicks(c, dr, dr.mySide, 'mythic')) { expect(dr.slots).not.toContain(s.id); expect(s.risk).not.toBe('high'); expect(s.reasons.length).toBeGreaterThan(0); expect(assignLanes(c, [...picks(dr, dr.mySide), s.id]).offRole).toEqual([]); } });
+  it('lists safe picks that are open, fit a lane and are never high risk', () => { for (const dr of [mid, newDraft('mythic', 'red', false)]) for (const s of bestPicks(c, dr, dr.mySide, 'mythic')) { expect(dr.slots).not.toContain(s.id); expect(s.risk).not.toBe('high'); expect(s.reasons.length).toBeGreaterThan(0); expect(assignLanes(c, [...picks(dr, dr.mySide), s.id]).offRole).toEqual([]); } });
+  describe('best picks', () => {
+    const last = (() => { let d = newDraft('legend', 'red', false); const m = ['Miya', 'Lylia', 'Saber', 'Edith'], f = ['Nana', 'Hayabusa', 'Uranus', 'Hanabi', 'Kaja']; while (d.slots.length < 17) { const s = current(d)!; d = choose(d, s.kind === 'ban' ? 0 : id((s.side === 'red' ? m : f).shift()!)); } return d; })();
+    it('puts the highest win chance first, and heroes that lose to this enemy after the others', () => {
+      const all = bestPicks(c, last, 'red', 'mythic', 134), firstBad = all.findIndex((x) => x.countered || x.risk === 'high' || !x.fits), good = all.slice(0, firstBad); expect(good.length).toBeGreaterThan(5);
+      good.forEach((x, i) => { if (i) expect(x.win).toBeLessThanOrEqual(good[i - 1]!.win); expect(x.against.reduce((a, y) => a + y.points, 0)).toBeGreaterThan(-0.71); });
+      // Strong this patch, but behind against all five of these enemies.
+      const diggie = all.findIndex((x) => x.id === id('Diggie')); expect(all[diggie]!.countered).toBe(true); expect(diggie).toBeGreaterThanOrEqual(firstBad);
+    });
+    it('shows the same win chance as the bar, and parts that explain it', () => { for (const x of bestPicks(c, last, 'red', 'mythic')) {
+      const after = winChance(c, withPick(last, 'red', x.id), 'mythic'); expect(x.win).toBeCloseTo(after.red, 6); expect(x.against.map((a) => a.id).sort()).toEqual(picks(last, 'blue').sort());
+      const before = winChance(c, last, 'mythic'); expect(x.parts.counter).toBeCloseTo(before.factors.matchups - after.factors.matchups, 1); expect(x.parts.synergy).toBeCloseTo(before.factors.synergy - after.factors.synergy, 1); expect(x.parts.heroes).toBeCloseTo(before.factors.heroes - after.factors.heroes, 6); } });
+    it('changes when the enemy changes', () => { const top = (foe: string) => bestPicks(c, replace(last, 8, id(foe)), 'red', 'mythic', 134).find((x) => x.id === id('Marcel'))!.parts.counter; expect(top('Nana')).not.toBeCloseTo(top('Fanny'), 2); });
+  });
 });
 
 describe('track record', () => {
