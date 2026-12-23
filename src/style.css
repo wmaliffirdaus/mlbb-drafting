@@ -160,3 +160,4 @@ p.muted + .suggestions { margin-top: 8px; }
 }
 .more .icon { stroke-width: 3.2; } .suggestions > li > * { scroll-margin: 170px 0 72px; }
 @media (max-width: 340px) { .metatable td { font-size: 14px; } .metatable thead th:not(:first-child), .metatable td { padding-left: 6px; } .metatable a { gap: 6px; } .metatable .portrait { width: 30px !important; height: 30px !important; } }
+.herocell.again { opacity: .6; } .actionbar p .muted { display: block; font-size: 13px; line-height: 1.2; }

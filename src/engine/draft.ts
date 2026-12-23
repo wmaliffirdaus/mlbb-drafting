@@ -3,7 +3,7 @@ import { Context, LANES } from './context';
 
 export type ModeId = 'epic' | 'legend' | 'mythic' | 'tournament';
 export interface Step { kind: 'ban' | 'pick'; side: Side; n: number }
-export interface Mode { id: ModeId; name: string; note: string; steps: Step[] }
+export interface Mode { id: ModeId; name: string; note: string; steps: Step[]; /** Both teams may ban the same hero. */ sharedBans?: boolean }
 
 const other = (s: Side): Side => (s === 'blue' ? 'red' : 'blue');
 function steps(kind: Step['kind'], order: string, start: Record<Side, number>): Step[] {
@@ -16,23 +16,37 @@ function build(...phases: [Step['kind'], string][]): Step[] {
 const SNAKE = 'BRRBBRRBBR';
 
 export const MODES: Mode[] = [
-  { id: 'mythic', name: 'Mythic and above', note: '5 bans each, then picks 1-2-2-2-2-1.', steps: build(['ban', 'BRBRBRBRBR'], ['pick', SNAKE]) },
-  { id: 'legend', name: 'Legend', note: '4 bans each, then picks 1-2-2-2-2-1.', steps: build(['ban', 'BRBRBRBR'], ['pick', SNAKE]) },
-  { id: 'epic', name: 'Epic', note: '3 bans each, then picks 1-2-2-2-2-1.', steps: build(['ban', 'BRBRBR'], ['pick', SNAKE]) },
+  { id: 'mythic', name: 'Mythic and above', note: '5 bans each, two at a time, then picks 1-2-2-2-2-1.', sharedBans: true, steps: build(['ban', 'BBRRBBRRBR'], ['pick', SNAKE]) },
+  { id: 'legend', name: 'Legend', note: '4 bans each, two at a time, then picks 1-2-2-2-2-1.', sharedBans: true, steps: build(['ban', 'BBRRBBRR'], ['pick', SNAKE]) },
+  { id: 'epic', name: 'Epic', note: '3 bans each, two at a time, then picks 1-2-2-2-2-1.', sharedBans: true, steps: build(['ban', 'BBRRBR'], ['pick', SNAKE]) },
   { id: 'tournament', name: 'Tournament', note: '3 bans each, 3 picks each, 2 more bans, last 2 picks.', steps: build(['ban', 'BRBRBR'], ['pick', 'BRRBBR'], ['ban', 'RBRB'], ['pick', 'RBBR']) },
 ];
 export const modeOf = (id: ModeId) => MODES.find((m) => m.id === id)!;
+/** Ranked bans used to be stored one team at a time. Drafts from then keep that order, or bans would change sides. */
+const OLD_STEPS: Partial<Record<ModeId, Step[]>> = { mythic: build(['ban', 'BRBRBRBRBR'], ['pick', SNAKE]), legend: build(['ban', 'BRBRBRBR'], ['pick', SNAKE]), epic: build(['ban', 'BRBRBR'], ['pick', SNAKE]) };
+export const stepsOf = (d: Pick<Draft, 'mode' | 'order'>): Step[] => (d.order ? undefined : OLD_STEPS[d.mode]) ?? modeOf(d.mode).steps;
 
 /** A hero id, or 0 for a skipped ban. Slots line up with the mode's steps. */
-export interface Draft { id: string; mode: ModeId; mySide: Side; practice: boolean; slots: number[]; lanes: Record<number, Lane>; startedAt: number }
+export interface Draft { id: string; mode: ModeId; mySide: Side; practice: boolean; slots: number[]; lanes: Record<number, Lane>; startedAt: number; /** 2 = ranked bans two at a time. Missing on older drafts. */ order?: 2 }
 
-export const newDraft = (mode: ModeId, mySide: Side, practice: boolean): Draft => ({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, mode, mySide, practice, slots: [], lanes: {}, startedAt: Date.now() });
-export const current = (d: Draft): Step | null => modeOf(d.mode).steps[d.slots.length] ?? null;
-export const isDone = (d: Draft) => d.slots.length === modeOf(d.mode).steps.length;
+export const newDraft = (mode: ModeId, mySide: Side, practice: boolean): Draft => ({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, mode, mySide, practice, slots: [], lanes: {}, startedAt: Date.now(), order: 2 });
+export const current = (d: Draft): Step | null => stepsOf(d)[d.slots.length] ?? null;
+export const isDone = (d: Draft) => d.slots.length === stepsOf(d).length;
 export const taken = (d: Draft) => new Set(d.slots.filter((s) => s > 0));
+/** How many bans the team on turn makes together from here. Picks are always one at a time, so advice can follow each one. */
+export function banGroup(d: Draft): number {
+  const steps = stepsOf(d), now = current(d); if (now?.kind !== 'ban') return 1;
+  let n = 0; for (let i = d.slots.length; steps[i]?.kind === 'ban' && steps[i]!.side === now.side; i++) n++;
+  return n;
+}
+/** Heroes that cannot go in this step. In ranked, a team can still ban a hero the other team has banned. */
+export function blocked(d: Draft, step: Step, except = -1): Set<number> {
+  const steps = stepsOf(d), shared = step.kind === 'ban' && !!modeOf(d.mode).sharedBans;
+  return new Set(d.slots.filter((s, i) => s > 0 && i !== except && !(shared && steps[i]!.kind === 'ban' && steps[i]!.side !== step.side)));
+}
 
 export function chosen(d: Draft, side: Side, kind: Step['kind']): { index: number; step: Step; hero: number | null }[] {
-  return modeOf(d.mode).steps.flatMap((step, index) => (step.side === side && step.kind === kind ? [{ index, step, hero: d.slots[index] ?? null }] : []));
+  return stepsOf(d).flatMap((step, index) => (step.side === side && step.kind === kind ? [{ index, step, hero: d.slots[index] ?? null }] : []));
 }
 export const picks = (d: Draft, side: Side) => chosen(d, side, 'pick').flatMap((s) => (s.hero ? [s.hero] : []));
 export const picksLeft = (d: Draft, side: Side) => 5 - picks(d, side).length;
@@ -41,15 +55,15 @@ export function choose(d: Draft, hero: number): Draft {
   const step = current(d);
   if (!step) throw new Error('The draft is complete.');
   if (hero === 0 && step.kind === 'pick') throw new Error('A pick cannot be skipped.');
-  if (hero !== 0 && taken(d).has(hero)) throw new Error('That hero is already picked or banned.');
+  if (hero !== 0 && blocked(d, step).has(hero)) throw new Error('That hero is already picked or banned.');
   return { ...d, slots: [...d.slots, hero] };
 }
 export const undo = (d: Draft): Draft => ({ ...d, slots: d.slots.slice(0, -1) });
 /** Swap the hero in a slot that has already been filled. */
 export function replace(d: Draft, index: number, hero: number): Draft {
   if (index >= d.slots.length) throw new Error('That slot is still empty.');
-  if (hero === 0 && modeOf(d.mode).steps[index]!.kind === 'pick') throw new Error('A pick cannot be skipped.');
-  if (hero !== 0 && d.slots.some((s, i) => s === hero && i !== index)) throw new Error('That hero is already picked or banned.');
+  if (hero === 0 && stepsOf(d)[index]!.kind === 'pick') throw new Error('A pick cannot be skipped.');
+  if (hero !== 0 && blocked(d, stepsOf(d)[index]!, index).has(hero)) throw new Error('That hero is already picked or banned.');
   const lanes = { ...d.lanes }; delete lanes[d.slots[index]!];
   return { ...d, lanes, slots: d.slots.map((s, i) => (i === index ? hero : s)) };
 }

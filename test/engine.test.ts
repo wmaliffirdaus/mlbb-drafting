@@ -6,7 +6,7 @@ import { validate } from '../scripts/validate.mjs';
 import { extractMechanics } from '../scripts/mechanics.mjs';
 import type { Bundle } from '../src/types';
 import { Context } from '../src/engine/context';
-import { MODES, assignLanes, choose, chosen, current, isDone, modeOf, newDraft, picks, replace, undo, type Draft } from '../src/engine/draft';
+import { MODES, assignLanes, banGroup, blocked, choose, chosen, current, isDone, modeOf, stepsOf, newDraft, picks, replace, undo, type Draft } from '../src/engine/draft';
 import { edge, matchups, partners } from '../src/engine/matchup';
 import { metaTable, priorityBans, priorityPicks, underrated } from '../src/engine/meta';
 import { autoMove, avoid, suggestBans, suggestPicks } from '../src/engine/recommend';
@@ -41,6 +41,19 @@ describe('draft', () => {
     for (const side of ['blue', 'red']) { expect(s.filter((x) => x.kind === 'ban' && x.side === side).length).toBe(bans); expect(s.filter((x) => x.kind === 'pick' && x.side === side).length).toBe(5); }
   });
   it('picks in 1-2-2-2-2-1 order when ranked', () => expect(modeOf('mythic').steps.filter((s) => s.kind === 'pick').map((s) => s.side[0]).join('')).toBe('brrbbrrbbr'));
+  it.each([['mythic', 'bbrrbbrrbr', [2, 1, 2, 1, 2, 1, 2, 1, 1, 1]], ['legend', 'bbrrbbrr', [2, 1, 2, 1, 2, 1, 2, 1]], ['epic', 'bbrrbr', [2, 1, 2, 1, 1, 1]]] as const)('bans two at a time in %s', (m, order, sizes) => {
+    let d = newDraft(m, 'blue', false); expect(modeOf(m).steps.filter((s) => s.kind === 'ban').map((s) => s.side[0]).join('')).toBe(order);
+    expect(sizes.map(() => { const n = banGroup(d); d = choose(d, 0); return n; })).toEqual(sizes); expect(banGroup(d)).toBe(1);
+  });
+  it('lets both ranked teams ban the same hero, but nobody pick it', () => {
+    let d = play(newDraft('epic', 'blue', false), ['Marcel', 'Dori', 'Marcel']); expect(() => play(d, ['Marcel'])).toThrow(); d = play(d, ['-', '-', '-']);
+    expect(blocked(d, current(d)!).has(id('Marcel'))).toBe(true); expect(() => play(d, ['Marcel'])).toThrow();
+    expect(() => play(newDraft('tournament', 'blue', false), ['Marcel', 'Marcel'])).toThrow();
+  });
+  it('keeps the old ban order for drafts saved before the change', () => {
+    const { order, ...old } = play(newDraft('mythic', 'blue', false), ['Marcel', 'Dori']); expect(order).toBe(2);
+    expect(chosen(old, 'red', 'ban')[0]!.hero).toBe(id('Dori')); expect(stepsOf(old).slice(0, 4).map((s) => s.side[0]).join('')).toBe('brbr');
+  });
   it('splits the tournament draft into two phases', () => expect(modeOf('tournament').steps.map((s) => s.side[0] + s.kind[0]).join(' ')).toBe('bb rb bb rb bb rb bp rp rp bp bp rp rb bb rb bb rp bp bp rp'));
   it('blocks duplicates, allows a skipped ban, blocks a skipped pick', () => {
     let d = play(newDraft('epic', 'blue', false), ['Marcel']);

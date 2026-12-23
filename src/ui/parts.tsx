@@ -66,7 +66,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 }
 
 /** Hero grid. Used for picking in a draft and for the database. */
-export function HeroGrid({ f, onPick, gone, selected, detail }: { f: Filters; onPick: (id: number) => void; gone?: Set<number>; selected?: number | null; detail?: boolean }) {
+export function HeroGrid({ f, onPick, gone, used = gone, selected = [], detail }: { f: Filters; onPick: (id: number) => void; /** cannot be chosen */ gone?: Set<number>; /** already picked or banned by anyone */ used?: Set<number>; selected?: number[]; detail?: boolean }) {
   const c = useEngine(); const [prefs] = useStore('prefs'); const table = metaTable(c, prefs.rank);
   const { q, role, lane, fav, sort } = f;
   const rows = useMemo(() => {
@@ -74,16 +74,16 @@ export function HeroGrid({ f, onPick, gone, selected, detail }: { f: Filters; on
     return c.data.heroes.filter((h) => (!t || plain(h.name).includes(t) || plain(h.spec.join('')).includes(t)) && (!role || h.roles.includes(role)) && (!lane || h.lanes.includes(lane)) && (!fav || prefs.favourites.includes(h.id)))
       .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'win' ? (table.get(b.id)?.win ?? 0) - (table.get(a.id)?.win ?? 0) : (table.get(b.id)?.score ?? -9) - (table.get(a.id)?.score ?? -9))
       // In a draft, heroes that are gone move to the end so they do not push open ones down.
-      .sort((a, b) => +!!gone?.has(a.id) - +!!gone?.has(b.id));
-  }, [c, q, role, lane, fav, sort, prefs, table, gone?.size]);
+      .sort((a, b) => +!!used?.has(a.id) - +!!used?.has(b.id));
+  }, [c, q, role, lane, fav, sort, prefs, table, used?.size]);
   const first = rows.find((h) => !gone?.has(h.id));
   return (
     <section class="herogrid">
       <FilterBar f={f} full onEnter={() => { if (q && first) onPick(first.id); }} />
       {rows.length ? (
         <div class={detail ? 'dbgrid' : 'pickgrid'}>
-          {rows.map((h) => { const m = table.get(h.id); const out = gone?.has(h.id); return (
-            <button key={h.id} type="button" class="herocell" disabled={out} aria-pressed={detail ? undefined : selected === h.id} onClick={() => onPick(h.id)} aria-label={`${h.name}, ${h.roles.join(' and ')}${out ? ', already used' : ''}`}>
+          {rows.map((h) => { const m = table.get(h.id); const out = gone?.has(h.id), again = !out && used?.has(h.id); return (
+            <button key={h.id} type="button" class={`herocell ${again ? 'again' : ''}`} disabled={out} aria-pressed={detail ? undefined : selected.includes(h.id)} onClick={() => onPick(h.id)} aria-label={`${h.name}, ${h.roles.join(' and ')}${out ? ', already used' : again ? ', banned by the other team' : ''}`}>
               <span class="pic"><Portrait hero={h} /><TierTag tier={m?.tier} /></span>
               <span class="name">{h.name}</span>
               {detail && <span class="sub">{h.roles.join(' / ')}</span>}

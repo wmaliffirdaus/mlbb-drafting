@@ -1,6 +1,6 @@
 import type { Rank, Reason, Side } from '../types';
 import { Context, hardCc, isDurable } from './context';
-import { assignLanes, modeOf, other, picks, picksLeft, taken, type Draft } from './draft';
+import { assignLanes, other, picks, picksLeft, stepsOf, taken, type Draft } from './draft';
 import { edge, pairing, type Edge } from './matchup';
 import { metaTable } from './meta';
 import { suggestPicks, type Suggestion } from './recommend';
@@ -78,7 +78,7 @@ function estimate(c: Context, blue: number[], red: number[], order: Side[], gone
 }
 
 /** Who still picks, in order. A slot being edited holds 0 and counts as open. */
-const toPick = (d: Draft) => modeOf(d.mode).steps.flatMap((s, i) => (s.kind === 'pick' && !d.slots[i] ? [s.side] : []));
+const toPick = (d: Draft) => stepsOf(d).flatMap((s, i) => (s.kind === 'pick' && !d.slots[i] ? [s.side] : []));
 export const winChance = (c: Context, d: Draft, rank: Rank) => estimate(c, picks(d, 'blue'), picks(d, 'red'), toPick(d), taken(d), d.lanes, rank);
 
 /** The estimate for `side` if it picked this hero now. */

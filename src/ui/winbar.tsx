@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import { modeOf, undo, type Draft } from '../engine/draft';
+import { stepsOf, undo, type Draft } from '../engine/draft';
 import { whole, winChance, type Factor } from '../engine/winrate';
 import { useStore } from '../store';
 import { BasisTag, RANK_NAME, Sheet, useEngine } from './parts';
@@ -17,10 +17,13 @@ export function WinBar({ d }: { d: Draft }) {
   const c = useEngine(); const [prefs] = useStore('prefs'); const [open, setOpen] = useState(false);
   const { win, w, last } = useMemo(() => {
     const win = winChance(c, d, prefs.rank); if (!d.slots.length) return { win, w: whole(win), last: '' };
-    const step = modeOf(d.mode).steps[d.slots.length - 1]!, hero = d.slots[d.slots.length - 1]!;
-    const delta = (win[d.mySide] - winChance(c, undo(d), prefs.rank)[d.mySide]) * 100;
+    // Bans made together count as one move.
+    const steps = stepsOf(d), step = steps[d.slots.length - 1]!; let before = undo(d);
+    while (step.kind === 'ban' && before.slots.length) { const p = steps[before.slots.length - 1]!; if (p.kind !== 'ban' || p.side !== step.side) break; before = undo(before); }
+    const heroes = d.slots.slice(before.slots.length).filter(Boolean).map((h) => c.hero(h).name).join(', ');
+    const delta = (win[d.mySide] - winChance(c, before, prefs.rank)[d.mySide]) * 100;
     const size = Math.abs(delta) < 0.5 ? 'under 1 point' : `${delta > 0 ? '+' : '−'}${Math.round(Math.abs(delta))} for you`;
-    return { win, w: whole(win), last: hero ? `${step.kind === 'ban' ? 'Ban' : 'Pick'} ${c.hero(hero).name}: ${size}` : 'Ban skipped' };
+    return { win, w: whole(win), last: heroes ? `${step.kind === 'ban' ? 'Ban' : 'Pick'} ${heroes}: ${size}` : 'Ban skipped' };
   }, [c, d, prefs.rank]);
   const sign = d.mySide === 'blue' ? 1 : -1;
   return (
