@@ -15,9 +15,9 @@ export interface TeamReading {
   bans: (number | null)[]; picks: (number | null)[];
   /** Pick slots that surely hold no final hero yet. On our own team they can show a hero that someone asked for. */
   empty?: boolean[];
-  /** Slots whose turn it is now. Known for the enemy only. */
+  /** Slots whose turn it is now. */
   active?: boolean[];
-  /** How many of our own players have locked in. Missing when a slot is hidden. */
+  /** How many players have locked in. Missing when a slot is hidden. */
   locked?: number;
   /** Slots behind another window, such as our own. */
   hidden?: boolean[];
@@ -70,6 +70,8 @@ export function readScreen(p: Pixels, refs: Refs, memo?: Memo, budget = Infinity
     if (mine && b > 40 && b > 1.5 * r && b > 1.2 * gr) {
       // The panel beside a locked hero is a plain, slightly lighter blue. Measured: 20 44 83 when locked, 8 37 66 before.
       panels++; if (r > 0.18 * b && b < 130) locked++; else to.empty![i] = true;
+      // A lit slot is light blue: measured 65 176 254.
+      to.active![i] = b > 180 && gr > 110;
     }
     if (!mine) { to.active![i] = r > 180 && gr < 120 && b < 120; if (isRed(g)) { to.empty![i] = true; continue; } }
     // Another window over the slot hides the team colour on at least one side of it. Small icons can cover our inner side.
@@ -85,6 +87,7 @@ export function readScreen(p: Pixels, refs: Refs, memo?: Memo, budget = Infinity
     const m = matchPick(t.g, refs.art), hero = surePick(m) ? m.id : null, light = m?.light ?? 0, known = settle(t, hero, light); memo?.set(t.key, { look: t.look, hero, at: performance.now(), contrast: t.contrast, light, known });
     out[t.mine ? 'mine' : 'enemy'].hidden![t.i] = !t.open && hero === null;
   }
+  const foe = out.enemy; if (foe.picks.every((h, i) => h !== null || foe.empty![i])) foe.locked = foe.picks.filter((h) => h !== null).length;
   return out;
 }
 

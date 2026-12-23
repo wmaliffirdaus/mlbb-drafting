@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Bundle } from '../src/types';
-import { chosen, current, isDone, newDraft, picks, type Draft } from '../src/engine/draft';
+import { choose, chosen, current, isDone, newDraft, picks, type Draft } from '../src/engine/draft';
 import { readNames, readScreen, type Memo, type Names, type Reading, type Refs } from '../src/live/layout';
 import { refsFrom } from '../src/live/sheet';
 import { makeRef, matchAt, matchName, matchPick, sample, sure, sureName, surePick, type Pixels, type Ref } from '../src/live/match';
@@ -93,6 +93,16 @@ describe('requests, turns and the loading screen', { timeout: 40_000 }, () => {
     }
     const t = new Tracker(), r = readScreen(await load('legend-request'), all); let d = t.update(null, r); for (let i = 0; i < 4; i++) d = t.update(d, r); expect([d!.mySide, t.sideKnown, picks(d!, 'red').length, picks(d!, 'blue').length]).toEqual(['red', true, 2, 0]);
   });
+  // Our last player is choosing. The enemy has all five heroes, and our team missed its last ban.
+  it('keeps the draft open while our last player is still choosing', async () => {
+    const all = await refsAll(); let r!: Reading; for (const h of [719, 640]) for (const quality of [90, 70]) {
+      r = readScreen(await px(sharp(await sharp('test/fixtures/legend-turn.webp').resize({ height: h }).jpeg({ quality }).toBuffer())), all);
+      expect(names(r)).toEqual({ mine: { bans: ['Eudora', 'Obsidia', 'Sun', null, null], picks: ['Miya', 'Lylia', 'Saber', 'Edith', null] }, enemy: { bans: ['Hirara', 'Belerick', 'Gloo', 'Gusion', null], picks: ['Nana', 'Hayabusa', 'Uranus', 'Hanabi', 'Kaja'] } });
+      expect([r.mine.active, r.mine.empty, r.mine.locked, r.enemy.active, r.enemy.locked], `${h}px q${quality}`).toEqual([last, last, 4, no, 5]);
+    }
+    const t = new Tracker(); let d = t.update(null, r); for (let i = 0; i < 4; i++) d = t.update(d, r); const b = d!;
+    expect([b.mode, b.mySide, isDone(b), picks(b, 'red').length, picks(b, 'blue').length]).toEqual(['legend', 'red', false, 4, 5]); expect(current(b)).toMatchObject({ side: 'red', kind: 'pick', n: 5 });
+  });
   it('adds an asked hero the moment it is locked, and never by its picture alone', async () => {
     const all = await refsAll(), memo: Memo = new Map(), file = 'test/fixtures/legend-request.webp', k = 719 / 899, y = Math.round(398 * k), h = Math.round(92 * k), left = Math.round(150 * k), width = Math.round(120 * k);
     const bright = await sharp(file).extract({ left, top: y, width, height: h }).linear(1.75, -5).png().toBuffer(), panel = (c: string) => ({ input: { create: { width: Math.round(84 * k), height: h, channels: 3 as const, background: c } }, left: 0, top: y });
@@ -166,6 +176,21 @@ type Marks = { empty?: number[]; lit?: number[]; locked?: number; waiting?: numb
     // Our locks beat a wrong guess from counting an enemy side that is half hidden.
     const u = new Tracker(1); let d = feed(u, null, reading(...B, [21, 22], [31]), 4); expect(d.mySide).toBe('red'); d = feed(u, d, marked([...B, [21, 22, 23], [31]], { lit: [3], locked: 3 }), 4); expect(d.mySide).toBe('blue'); expect(picks(d, 'blue')).toEqual([21, 22, 23]);
   });
+  it('knows who went first from the enemy count while our team picks', () => {
+    for (const [n, side] of [[1, 'red'], [2, 'blue'], [3, 'red'], [4, 'blue'], [5, 'red']] as const) { const r = marked([...B, [], ALL.slice(0, n).map((x) => x + 30)], {}); r.mine.active = at([5]); r.enemy.locked = n; expect(feed(new Tracker(1), null, r, 4).mySide, `${n}`).toBe(side); }
+  });
+  it('is not fooled by the short moment between two turns', () => {
+    // We are red. The enemy is already lit while our second lock is still fading in.
+    const t = new Tracker(1), foe = [31, 32, 33, 34, 35]; let d: Draft | null = null; const turn = (locked: number, n: number) => { d = feed(t, d, marked([...B, [21, 22, 23, 24].slice(0, locked), foe.slice(0, locked)], { lit: [5], locked }), n); };
+    turn(1, 3); turn(2, 12); expect(d!.mySide).toBe('red'); turn(3, 3); turn(4, 12); expect(d!.mySide).toBe('red');
+    const r = marked([...B, [21, 22, 23, 24], foe], {}); r.mine.active = at([5]); r.enemy.locked = 5; d = feed(t, d, r, 4); expect([d.mySide, isDone(d)]).toEqual(['red', false]);
+  });
+  it('is never complete while one of our own picks is open, whatever the side', () => {
+    const t = new Tracker(1), four = [21, 22, 23, 24], foe = [31, 32, 33, 34, 35]; t.update(null, reading(...B)); let d = feed(t, null, reading(...B), 2); t.sideFixed = true; d = feed(t, { ...d, mySide: 'blue' }, reading(...B, four, foe), 4);
+    expect([d.mySide, d.slots.length, isDone(d)]).toEqual(['blue', 18, false]); expect(current(d)).toMatchObject({ side: 'blue', kind: 'pick', n: 5 });
+    const by = choose(d, 25); expect([isDone(by), picks(by, 'blue')]).toEqual([true, [...four, 25]]); d = feed(t, d, reading(...B, [...four, 25], foe), 4); expect(isDone(d)).toBe(true);
+  });
+  it('finds the mode when one team missed its last ban', () => { expect(feed(new Tracker(1), null, reading([1, 2, 3, null], [5, 6, 7, 8], [10], [20])).mode).toBe('legend'); });
   it('takes back a hero whose slot turns out not to be locked', () => {
     const t = new Tracker(1); let d = feed(t, null, reading(...B, [10, 11, 12], [20, 21]), 4); d = feed(t, d, marked([...B, [10, 11, null], [20, 21]], { waiting: [3, 4, 5] }), 5); expect(picks(d, 'blue')).toEqual([10, 11]);
   });

@@ -39,8 +39,15 @@ export const stepsOf = (d: Pick<Draft, 'mode' | 'order' | 'mySide'>): Step[] =>
 export interface Draft { id: string; mode: ModeId; mySide: Side; practice: boolean; slots: number[]; lanes: Record<number, Lane>; startedAt: number; /** 3 = ranked bans in blind rounds, own team first. 2 = same, blue first. Missing = one at a time. */ order?: 2 | 3 }
 
 export const newDraft = (mode: ModeId, mySide: Side, practice: boolean): Draft => ({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, mode, mySide, practice, slots: [], lanes: {}, startedAt: Date.now(), order: 3 });
-export const current = (d: Draft): Step | null => stepsOf(d)[d.slots.length] ?? null;
-export const isDone = (d: Draft) => d.slots.length === stepsOf(d).length;
+/**
+ * The slot whose turn it is, or -1. Live tracking can fill later slots first, so once the last slot is filled this is
+ * your own team's first pick that is still open. An open enemy pick at that point is one that could not be read.
+ */
+export function turnAt(d: Draft): number {
+  const steps = stepsOf(d); return d.slots.length < steps.length ? d.slots.length : steps.findIndex((s, i) => s.kind === 'pick' && s.side === d.mySide && !d.slots[i]);
+}
+export const current = (d: Draft): Step | null => stepsOf(d)[turnAt(d)] ?? null;
+export const isDone = (d: Draft) => turnAt(d) < 0;
 export const taken = (d: Draft) => new Set(d.slots.filter((s) => s > 0));
 /** How many bans the team on turn makes together from here. Picks are always one at a time, so advice can follow each one. */
 export function banGroup(d: Draft): number {
@@ -75,7 +82,7 @@ export function choose(d: Draft, hero: number): Draft {
   if (!step) throw new Error('The draft is complete.');
   if (hero === 0 && step.kind === 'pick') throw new Error('A pick cannot be skipped.');
   if (hero !== 0 && blocked(d, step).has(hero)) throw new Error('That hero is already picked or banned.');
-  return { ...d, slots: [...d.slots, hero] };
+  const at = turnAt(d); return { ...d, slots: at < d.slots.length ? d.slots.map((s, i) => (i === at ? hero : s)) : [...d.slots, hero] };
 }
 export const undo = (d: Draft): Draft => ({ ...d, slots: d.slots.slice(0, -1) });
 /** Swap the hero in a slot that has already been filled. */

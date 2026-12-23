@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Context } from '../engine/context';
-import { isDone } from '../engine/draft';
+import { stepsOf } from '../engine/draft';
 import { get, set } from '../store';
 import { savedFrom } from '../ui/report';
 import { count, type Names, type Reading } from './layout';
@@ -71,7 +71,7 @@ export function startTracking(c: Context) {
         const d = get('draft'), u = tracker.update(d, last);
         if (u && u !== d) {
           // A new match replaces the finished draft on screen, so keep that one under Saved.
-          if (d && u.id !== d.id && isDone(d) && !get('drafts').some((x) => x.draft.id === d.id)) set('drafts', [savedFrom(c, d, get('prefs').rank), ...get('drafts')]);
+          if (d && u.id !== d.id && d.slots.length === stepsOf(d).length && !get('drafts').some((x) => x.draft.id === d.id)) set('drafts', [savedFrom(c, d, get('prefs').rank), ...get('drafts')]);
           set('draft', u);
         }
       }

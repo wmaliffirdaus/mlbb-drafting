@@ -22,8 +22,8 @@ export class Tracker {
   private wrote = new Map<string, number>();
   private draftId = '';
   private votes = new Map<string, Side>();
-  /** Votes from the enemy's lit slots and our own locks. These beat counting heroes. */
-  private turns = new Map<number, Side>();
+  /** How long each lit turn pointed to a side. These beat counting heroes. */
+  private turns = new Map<string, { side: Side; n: number }>();
   private lastSeen = 0; private lastNames = '';
   /** The loading screen has confirmed this line-up. */
   final = false;
@@ -70,8 +70,8 @@ export class Tracker {
     const last = (t: TeamReading) => t.bans.reduce((n: number, h, i) => (h !== null ? i + 1 : n), 0);
     const most = Math.max(last(seen.mine), last(seen.enemy)), picking = [...seen.mine.picks, ...seen.enemy.picks].some((x) => x !== null), now = banCount(d.mode);
     if (most > now) return BAN_MODES.find(([n]) => n >= most)![1];
-    // Once picks begin no more bans come, so fewer bans means a lower rank. Needs a clear view of both ban rows.
-    if (picking && most < now && most >= 3 && last(seen.mine) === most && last(seen.enemy) === most) return BAN_MODES.find(([n]) => n >= most)![1];
+    // Once picks begin no more bans come, so fewer bans means a lower rank. One team may have missed its last ban.
+    if (picking && most < now && most >= 3 && Math.min(last(seen.mine), last(seen.enemy)) >= most - 1) return BAN_MODES.find(([n]) => n >= most)![1];
     return d.mode;
   }
   /**
@@ -84,17 +84,20 @@ export class Tracker {
     const mine = seen.mine.picks.filter(Boolean).length, enemy = seen.enemy.picks.filter(Boolean).length;
     // Without an enemy hero in view, that side may simply be hidden.
     if (enemy > 0 && Math.abs(mine - enemy) === 1) this.votes.set(`${mine}-${enemy}`, mine % 2 ? 'blue' : 'red');
-    const all = [...(this.turns.size ? this.turns : this.votes).values()], blue = all.filter((v) => v === 'blue').length, red = all.length - blue;
-    return blue > red ? 'blue' : red > blue ? 'red' : d.mySide;
+    const sum = (v: { side: Side; n: number }[]) => v.reduce((a, x) => a + (x.side === 'blue' ? x.n : -x.n), 0);
+    const lead = sum([...this.turns.values()]) || sum([...this.votes.values()].map((side) => ({ side, n: 1 })));
+    return lead > 0 ? 'blue' : lead < 0 ? 'red' : d.mySide;
   }
 
   /**
-   * While the enemy is picking, our own locks show who went first: turns end when the first team has 1, 3 or 5 heroes,
-   * and the second team 2, 4 or 5. This also works when the enemy's heroes are behind another window.
+   * While one team is picking, the other team's locks show who went first: turns end when the first team has 1, 3 or 5
+   * heroes, and the second team 2, 4 or 5. A turn lasts many readings, and the moment between two turns only a few, so
+   * the time spent decides. Our locks also work when the enemy's heroes are behind another window.
    */
   private readTurn(seen: Reading) {
-    const n = seen.mine.locked ?? 0, at = seen.enemy.active?.some(Boolean) ? n : 0, s = this.streak.get('turn'), times = s?.hero === at ? s.n + 1 : 1;
-    this.streak.set('turn', { hero: at, n: times }); if (at && times >= this.need) this.turns.set(at, at % 2 ? 'blue' : 'red');
+    const theirs = !!seen.enemy.active?.some(Boolean), ours = !!seen.mine.active?.some(Boolean), n = (theirs === ours ? 0 : theirs ? seen.mine.locked : seen.enemy.locked) ?? 0;
+    const at = n ? n + (ours ? 10 : 0) : 0, s = this.streak.get('turn'), times = s?.hero === at ? s.n + 1 : 1; this.streak.set('turn', { hero: at, n: times });
+    if (at && times >= this.need) this.turns.set(`${at}`, { side: n % 2 === (theirs ? 1 : 0) ? 'blue' : 'red', n: Math.min(20, (this.turns.get(`${at}`)?.n ?? 0) + 1) });
   }
   /**
    * Clears a hero that has left its slot while the draft is still going on: the player only asked for it, and then took

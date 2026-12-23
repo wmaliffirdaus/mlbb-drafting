@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Lane, Side } from '../types';
 import { LANES, LANE_NAME } from '../engine/context';
-import { MODES, alsoBanning, assignLanes, banGroup, blocked, choose, chosen, current, isDone, modeOf, newDraft, other, picks, picksLeft, replace, seenBy, stepsOf, taken, undo, type Draft, type ModeId } from '../engine/draft';
+import { MODES, alsoBanning, assignLanes, banGroup, blocked, choose, chosen, current, isDone, modeOf, newDraft, other, picks, picksLeft, replace, seenBy, stepsOf, taken, turnAt, undo, type Draft, type ModeId } from '../engine/draft';
 import { autoMove, avoid, suggestBans, suggestPicks, type Suggestion } from '../engine/recommend';
 import { useStore } from '../store';
 import { FilterBar, Pop, useFilters, type Filters } from './filters';
@@ -47,7 +47,7 @@ function Setup({ onStart }: { onStart: (d: Draft) => void }) {
 function Team({ d, side, onSlot, active, also }: { d: Draft; side: Side; onSlot: (i: number) => void; active: number[]; also: number[] }) {
   const c = useEngine(); const lanes = assignLanes(c, picks(d, side), d.lanes).lanes;
   const slot = (kind: 'pick' | 'ban') => chosen(d, side, kind).map(({ index, hero, step }) => {
-    const h = hero ? c.hero(hero) : null; const skipped = hero === 0;
+    const h = hero ? c.hero(hero) : null; const skipped = hero === 0 && kind === 'ban';
     return (
       <li key={index}><button type="button" class={`slot ${kind} ${active.includes(index) ? 'active' : also.includes(index) ? 'also' : ''} ${h ? 'filled' : ''}`} disabled={hero === null} onClick={() => onSlot(index)} aria-label={`${SIDE[side]} ${kind} ${step.n}: ${h ? `${h.name}. Edit` : skipped ? 'skipped. Edit' : active.includes(index) ? 'choosing now' : 'empty'}`}>
         {h ? <><Portrait hero={h} />{kind === 'ban' && <span class="strike" />}</> : <span class="ph">{skipped ? '–' : kind === 'pick' ? step.n : ''}</span>}
@@ -130,7 +130,7 @@ export function DraftPage() {
   if (!d) return <Setup onStart={(x) => { setView('coach'); setSelected([]); setD(x); scrollTo(0, 0); }} />;
   const editStep = editing !== null ? stepsOf(d)[editing]! : null; const turn = editStep ?? step;
   const together = editing !== null ? 1 : banGroup(d), gone = turn ? blocked(d, turn, editing ?? -1) : taken(d);
-  const active = editing !== null ? [editing] : Array.from({ length: together }, (_, i) => d.slots.length + i);
+  const active = editing !== null ? [editing] : Array.from({ length: together }, (_, i) => turnAt(d) + i);
   const also = editing === null ? alsoBanning(d) : [], blind = editing === null && !!turn?.round, rounds = modeOf(d.mode).rounds?.length;
   // A third tap replaces the first of two choices.
   const toggle = (id: number) => setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id].slice(-together));
@@ -154,7 +154,7 @@ export function DraftPage() {
         <div class="status">
         <WinBar d={d} />
         <div class={`turn ${turn && !done ? turn.side : ''}`} aria-live="polite">
-          <p>{done ? <strong>Draft complete</strong> : editing !== null ? <><strong>Changing {SIDE[turn!.side]} {turn!.kind} {turn!.n}</strong></> : <><strong>{SIDE[step!.side]} {step!.kind === 'ban' ? `bans${together > 1 ? ` ${together}` : ''}` : 'picks'}</strong> <span>{blind ? <>Round {turn!.round} of {rounds}, {auto ? 'coach is choosing' : step!.side === d.mySide ? 'both teams ban now' : watching ? 'reading their bans' : 'now enter their bans'}</> : <>{auto ? 'Coach is choosing' : step!.side === d.mySide ? 'Your turn' : watching ? 'Enemy is choosing' : 'Enter their choice'}, {d.slots.length + 1} of {stepsOf(d).length}</>}</span></>}</p>
+          <p>{done ? <strong>Draft complete</strong> : editing !== null ? <><strong>Changing {SIDE[turn!.side]} {turn!.kind} {turn!.n}</strong></> : <><strong>{SIDE[step!.side]} {step!.kind === 'ban' ? `bans${together > 1 ? ` ${together}` : ''}` : 'picks'}</strong> <span>{blind ? <>Round {turn!.round} of {rounds}, {auto ? 'coach is choosing' : step!.side === d.mySide ? 'both teams ban now' : watching ? 'reading their bans' : 'now enter their bans'}</> : <>{auto ? 'Coach is choosing' : step!.side === d.mySide ? 'Your turn' : watching ? 'Enemy is choosing' : 'Enter their choice'}, {turnAt(d) + 1} of {stepsOf(d).length}</>}</span></>}</p>
           {editing !== null ? <button type="button" class="btn small" onClick={() => { setEditing(null); setSelected([]); }}>Cancel</button> : <>{!done && turn?.kind === 'ban' && !auto && <button type="button" class="btn small" aria-label="Skip ban" onClick={() => commit([0])}>Skip</button>}<button type="button" class="iconbtn" aria-label="Undo" disabled={!d.slots.length} onClick={back}><Icon name="undo" /></button>{done ? <button type="button" class="btn small" onClick={reset}>New draft</button> : <button type="button" class="iconbtn" aria-label="Reset" onClick={() => (d.slots.length ? setConfirmReset(true) : reset())}><Icon name="reset" /></button>}</>}
         </div>
         </div>
@@ -178,10 +178,10 @@ export function DraftPage() {
         </div>
       )}
       {sheet !== null && sheetStep && (
-        <Sheet title={sheetHero ? sheetHero.name : 'Skipped ban'} onClose={() => setSheet(null)}>
+        <Sheet title={sheetHero ? sheetHero.name : sheetStep.kind === 'ban' ? 'Skipped ban' : 'Open pick'} onClose={() => setSheet(null)}>
           {sheetHero && <div class="sheethero"><Portrait hero={sheetHero} size={72} /><p>{SIDE[sheetStep.side]} {sheetStep.kind} {sheetStep.n}<br /><span class="muted">{sheetHero.roles.join(' / ')}, usually {laneText(sheetHero)}</span></p></div>}
           {sheetHero && sheetStep.kind === 'pick' && <fieldset><legend>Lane in this draft</legend><Segments label="Lane" value={assignLanes(c, picks(d, sheetStep.side), d.lanes).lanes.get(sheetHero.id)!} options={LANES.map((l) => [l, LANE_NAME[l]] as [Lane, string])} onChange={(l) => { const team = picks(d, sheetStep.side); const lanes = { ...d.lanes }; for (const t of team) if (lanes[t] === l) delete lanes[t]; setD({ ...d, lanes: { ...lanes, [sheetHero.id]: l } }); }} /></fieldset>}
-          <div class="actions"><button type="button" class="btn primary" onClick={() => { setEditing(sheet); setSelected([]); setView('coach'); setSheet(null); }}>Change hero</button>{sheetHero && <a class="btn" href={`#/hero/${sheetHero.id}`}>Open hero page</a>}</div>
+          <div class="actions"><button type="button" class="btn primary" onClick={() => { setEditing(sheet); setSelected([]); setView('coach'); setSheet(null); }}>{sheetHero ? 'Change hero' : 'Choose hero'}</button>{sheetHero && <a class="btn" href={`#/hero/${sheetHero.id}`}>Open hero page</a>}</div>
         </Sheet>
       )}
       {confirmReset && <Sheet title="Reset this draft?" onClose={() => setConfirmReset(false)}><p>All {d.slots.length} choices will be cleared.</p><div class="actions"><button type="button" class="btn primary" onClick={reset}>Reset draft</button><button type="button" class="btn" onClick={() => setConfirmReset(false)}>Keep drafting</button></div></Sheet>}
