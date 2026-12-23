@@ -19,6 +19,6 @@ export async function makeSheet(root) {
     if (h.img) parts.push({ input: await sharp(img(h.img)).resize(HEAD, HEAD, { fit: 'fill' }).png().toBuffer(), left: x * W, top: rows * H + y * HEAD });
     parts.push({ input: await nameTile(h.name), left: (i % NAME_COLS) * NAME_W, top: rows * (H + HEAD) + Math.floor(i / NAME_COLS) * NAME_H });
   }
-  await sharp({ create: { width: COLS * W, height: rows * (H + HEAD) + Math.ceil(heroes.length / NAME_COLS) * NAME_H, channels: 3, background: '#000' } }).composite(parts).webp({ quality: 88, smartSubsample: true }).toFile(img('reader.webp'));
+  await sharp({ create: { width: COLS * W, height: rows * (H + HEAD) + Math.ceil(heroes.length / NAME_COLS) * NAME_H, channels: 3, background: '#000' } }).composite(parts).webp({ quality: 88, smartSubsample: true }).toFile(path.join(root, '../src/live/reader.webp'));
 }
 if (process.argv[1] === import.meta.filename) await makeSheet(path.resolve(import.meta.dirname, '../public'));

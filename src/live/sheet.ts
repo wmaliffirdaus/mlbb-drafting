@@ -3,7 +3,6 @@ import type { Refs } from './layout';
 
 /** Every hero picture in one image, made by scripts/make-sheet.mjs. The layout must match that file. */
 const COLS = 12, W = 82, H = 70, HEAD = 56, NAME_COLS = 6, NAME_W = 164, NAME_H = 22;
-export const SHEET = 'img/reader.webp';
 
 function cut(p: Pixels, x: number, y: number, width: number, height: number): Pixels {
   const data = new Uint8ClampedArray(width * height * 4);

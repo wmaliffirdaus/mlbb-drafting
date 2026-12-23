@@ -6,7 +6,8 @@ import { savedFrom } from '../ui/report';
 import { count, type Names, type Reading } from './layout';
 import { Tracker, swapSide } from './track';
 import { Reader, type Answer } from './reader';
-import { SHEET } from './sheet';
+// The build puts a hash in this name, so a new app can never load an older picture file while the site is updating.
+import sheet from './reader.webp?url';
 import type { Ask, Reply } from './worker';
 
 /** Provided by the Android app only. In a browser this is missing and nothing here runs. */
@@ -34,7 +35,7 @@ let started = false;
 export function startTracking(c: Context) {
   const app = screen(); if (!app || started) return; started = true;
   let last: Reading | null = null;
-  const heroes = { ids: c.data.heroes.map((h) => h.id), sheet: new URL(SHEET, document.baseURI).href };
+  const heroes = { ids: c.data.heroes.map((h) => h.id), sheet: new URL(sheet, document.baseURI).href };
   // Reading a picture takes a while on a phone, so it happens off the main thread. If that fails, the page does it.
   let eyes: Worker | null = null, own: Reader | null = null, answered = false, empty = 0;
   const open = () => { eyes = worker(); eyes.postMessage({ heroes } satisfies Ask); };

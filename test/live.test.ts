@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Bundle } from '../src/types';
 import { chosen, current, isDone, newDraft, picks, type Draft } from '../src/engine/draft';
 import { readNames, readScreen, type Memo, type Names, type Reading, type Refs } from '../src/live/layout';
-import { SHEET, refsFrom } from '../src/live/sheet';
+import { refsFrom } from '../src/live/sheet';
 import { makeRef, matchAt, matchName, matchPick, sample, sure, sureName, surePick, type Pixels, type Ref } from '../src/live/match';
 import { Tracker, swapSide } from '../src/live/track';
 
@@ -35,7 +35,7 @@ describe('portrait matching', { timeout: 40_000 }, () => {
   it('sees nothing in empty slots', async () => { const p = await screen([]); expect(sure(matchAt(p, refs, 300, 200, 40))).toBe(false); });
 });
 
-const refsAll = async (): Promise<Refs> => refsFrom(await px(sharp(`public/${SHEET}`)), data.heroes.map((h) => h.id));
+const refsAll = async (): Promise<Refs> => refsFrom(await px(sharp('src/live/reader.webp')), data.heroes.map((h) => h.id));
 const ID = (n: string | null) => (n ? data.heroes.find((h) => h.name === n)!.id : null);
 const names = (r: Reading) => { const f = (x: (number | null)[]) => x.map((i) => (i ? data.heroes.find((h) => h.id === i)!.name : null)); return { mine: { bans: f(r.mine.bans), picks: f(r.mine.picks) }, enemy: { bans: f(r.enemy.bans), picks: f(r.enemy.picks) } }; };
 describe('real draft screens', { timeout: 40_000 }, () => {
