@@ -150,7 +150,7 @@ export function DraftPage() {
       </div>
       <div class="panel">
         <LivePanel />
-        {done ? <Report d={d} /> : <>
+        {done ? <Report key={d.id} d={d} /> : <>
           <div class="viewrow"><Segments label="View" value={shown} onChange={setView} options={[['coach', 'Coach'], ['heroes', team ? 'Heroes' : 'All heroes'], ...(team ? [['squad', 'Team'] as [View, string]] : []), ['teams', 'Compare']]} />
             <Pop class="right more" label="Other pages" button={<Icon name="more" />}>{() => <nav class="morelinks" aria-label="Other pages"><a href="#/heroes">Hero database</a><a href="#/meta">Meta</a><a href="#/saved">Saved</a></nav>}</Pop></div>
           {shown === 'coach' && team && editing === null && <SquadStrip d={d} onOpen={() => setView('squad')} />}

@@ -49,6 +49,8 @@ Known limits:
 - The win estimate (`src/engine/winrate.ts`) adds up hero win rates, matchups, synergy, line-up gaps and likely remaining picks. It has not been calibrated against real match results, so it is held back and kept between 25% and 75%.
 - The early, mid and late percentages (`src/engine/stages.ts`) move that estimate by how much more or less each hero wins in matches that end after 10 to 12, 14 to 16 and 18 to 20 minutes. The three stages average out to the win estimate, and are just as uncalibrated.
 - Team line-ups (`src/engine/squad.ts`) use the heroes shown beside each of our players on the draft screen (`src/live/team.ts`), their lanes and what is still open, and are ranked by the same win estimate. Player names are never read; only the colour of a name is used to find your own row.
+- The match plan (`src/engine/plan.ts`) is made once from both line-ups. Ambush skills and cooldowns come from the skill text. It never uses anything from a running match.
+- The after-match review (`src/engine/review.ts`) uses numbers the player types in. Its limits, such as 3.5 deaths per 10 minutes, are rules of thumb, not Moonton statistics. Reviews stay on the device.
 - Best picks are sorted by the win estimate after the pick. Heroes that lose to the enemy picks taken together, do not fit an open lane or are at high risk come after all others, so patch strength alone never puts a hero on top.
 - Risk labels on safe picks compare a hero with the others still open.
 

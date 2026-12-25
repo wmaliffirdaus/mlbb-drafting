@@ -15,6 +15,8 @@ import { METRICS, analyseTeam } from '../src/engine/analysis';
 import { trackRecord } from '../src/engine/record';
 import { EVEN, percent, stageReport, stageSummary } from '../src/engine/stages';
 import { bestPicks, whole, winChance, winWith } from '../src/engine/winrate';
+import { matchPlan, opener } from '../src/engine/plan';
+import { habit, reviewMatch, valid, type Review } from '../src/engine/review';
 import { bestSquads } from '../src/engine/squad';
 
 const data = JSON.parse(readFileSync('public/data/mlbb.json', 'utf8')) as Bundle;
@@ -189,4 +191,35 @@ describe('team line-ups', () => {
     for (const x of bestSquads(c, d, 'mythic')) { const by = (r: number) => x.members.find((m) => m.row === r)!; expect(by(0)).toMatchObject({ hero: id('Alice'), locked: true }); expect(by(4).own).toBe(false); expect(c.hero(by(4).hero).lanes).toContain('gold'); expect(x.members.map((m) => m.hero)).not.toContain(id('Kalea')); }
   });
   it('says nothing without a team', () => expect(bestSquads(c, newDraft('legend', 'blue', false), 'mythic')).toEqual([]));
+});
+
+describe('match plan and review', () => {
+  const id = (n: string) => data.heroes.find((h) => h.name === n)!.id;
+  const make = (mine: string[], foe: string[], me?: number): Draft => { const d = newDraft('legend', 'blue', false); return { ...d, ...(me === undefined ? {} : { me }), slots: stepsOf(d).map((s) => (s.kind === 'ban' ? 0 : id((s.side === 'blue' ? mine : foe)[s.n - 1]!))) }; };
+  const d = make(['Xavier', 'Kalea', 'Aldous', 'Suyou', 'Lesley'], ['Fanny', 'Tigreal', 'Natalia', 'Yve', 'Esmeralda'], 1), kalea = id('Kalea');
+  const r = (o: Partial<Review> = {}): Review => ({ hero: kalea, kills: 2, deaths: 3, assists: 8, team: 16, minutes: 15, trouble: [], ...o });
+  it('names who to protect, who can ambush and the player\'s own job', () => {
+    const p = matchPlan(c, d, 'mythic'); expect(p.protect?.id).toBe(id('Lesley')); expect(p.protect?.text).toContain('Kalea'); expect(p.ambush.map((x) => x.id)).toContain(id('Natalia')); expect(p.you).toMatchObject({ hero: kalea, lane: 'roam' }); expect(p.you!.tips.length).toBeGreaterThan(0);
+    expect(matchPlan(c, { ...d, me: undefined }, 'mythic').you).toBe(null);
+  });
+  it('gives a complete plan for any draft, citing only skills the hero has', () => {
+    const all = data.heroes.map((h) => h.id);
+    for (let s = 1; s <= 60; s++) {
+      const ids = [...all].sort((a, b) => ((a * 7919 * s) % 1009) - ((b * 7919 * s) % 1009)).slice(0, 10), x = { ...newDraft('legend', 'blue', false), me: s % 5, slots: [] as number[] }; let k = 0; x.slots = stepsOf(x).map((t) => (t.kind === 'ban' ? 0 : ids[k++]!));
+      const p = matchPlan(c, x, 'mythic'); expect(p.stages).toHaveLength(3); expect(p.fight.length).toBeGreaterThan(0); expect(p.avoid.length).toBeGreaterThan(0); expect(p.you!.tips.length).toBeGreaterThan(0);
+      expect(JSON.stringify(p)).not.toMatch(/undefined|NaN|  /);
+      for (const a of p.ambush) { const h = c.hero(a.id); expect(picks(x, 'red')).toContain(a.id); expect(h.skills.some((q) => a.text.includes(q.name))).toBe(true); }
+      const o = opener(c.hero(ids[0]!)); if (o) expect(c.hero(ids[0]!).skills.find((q) => q.name === o.skill)!.cd).toContain(String(o.cd));
+      const all5 = reviewMatch(c, x, 'mythic', { ...r({ hero: p.you!.hero, deaths: 9 }), trouble: ['caught', 'fights', 'lane', 'lead', 'objectives'] }, 'lost'); expect(all5.improve).toHaveLength(3); expect(JSON.stringify(all5)).not.toMatch(/undefined|NaN|  /);
+    }
+  });
+  it('finds what to improve and what went well', () => {
+    expect(reviewMatch(c, d, 'mythic', r({ deaths: 9, trouble: ['caught'] }), 'lost').improve[0]).toMatchObject({ title: 'Do not walk alone' });
+    expect(reviewMatch(c, d, 'mythic', r({ kills: 0, assists: 3 }), 'lost').improve.map((t) => t.title)).toContain('Join more fights');
+    const fine = reviewMatch(c, d, 'mythic', r({ deaths: 1, assists: 11 }), 'won'); expect(fine.improve).toEqual([]); expect(fine.good).toHaveLength(2);
+  });
+  it('rejects impossible numbers and spots a habit after three reviews', () => {
+    expect(valid(r())).toBe(true); expect(valid(r({ assists: 20 }))).toBe(false); expect(valid(r({ minutes: 0 }))).toBe(false); expect(valid(r({ deaths: NaN }))).toBe(false);
+    expect(habit([r(), r()])).toBe(null); expect(habit([r({ trouble: ['caught'] }), r({ trouble: ['caught'] }), r()])).toContain('Caught alone');
+  });
 });

@@ -6,6 +6,7 @@ import { other, picks, type Draft } from '../engine/draft';
 import { useStore, type SavedDraft } from '../store';
 import { whole, winChance } from '../engine/winrate';
 import { TeamBuilds } from './builds';
+import { AfterMatch, PlanView } from './match';
 import { Stages } from './stages';
 import { BasisTag, Icon, Portrait, Reasons, Segments, useEngine } from './parts';
 
@@ -31,19 +32,34 @@ export function Compare({ d }: { d: Draft }) {
 
 export const savedFrom = (c: Context, d: Draft, rank: Rank): SavedDraft => ({ draft: d, estimate: winChance(c, d, rank)[d.mySide], savedAt: Date.now(), patch: c.data.meta.patch.version, name: picks(d, d.mySide).map((i) => c.hero(i).name).join(', ') });
 
+type Tab = 'plan' | 'review' | 'report';
+let first: Tab = 'plan';
+/** The next report opens on the review. Used by the Saved page. */
+export const openReview = () => { first = 'review'; };
+
+/** Everything after the last pick: what to do in the match, what to learn from it, and the draft itself. */
 export function Report({ d }: { d: Draft }) {
-  const c = useEngine(); const r = useReports(d); const [side, setSide] = useState<Side>(d.mySide); const [drafts, setDrafts] = useStore('drafts');
-  const t = r[side], saved = drafts.some((x) => x.draft.id === d.id); const label = (s: Side) => (s === 'blue' ? 'Blue' : 'Red');
-  const [prefs] = useStore('prefs'); const win = whole(winChance(c, d, prefs.rank)), gap = win.blue - win.red;
+  const c = useEngine(); const [drafts, setDrafts] = useStore('drafts'); const [prefs] = useStore('prefs');
+  const [tab, setTab] = useState<Tab>(() => { const t = first; first = 'plan'; return t; }); const saved = drafts.some((x) => x.draft.id === d.id);
   const save = () => setDrafts(saved ? drafts.filter((x) => x.draft.id !== d.id) : [savedFrom(c, d, prefs.rank), ...drafts]);
   return (
     <section class="report">
+      <Segments label="After the draft" value={d.practice && tab === 'review' ? 'plan' : tab} onChange={setTab} options={[['plan', 'Match plan'], ...(d.practice ? [] : [['review', 'After match'] as [Tab, string]]), ['report', 'Draft report']]} />
+      {tab === 'review' && !d.practice ? <AfterMatch key={d.id} d={d} /> : tab === 'report' ? <DraftReport d={d} /> : <PlanView d={d} />}
+      {tab !== 'review' && <div class="actions"><button type="button" class="btn" aria-pressed={saved} onClick={save}><Icon name="saved" fill={saved} />{saved ? 'Draft saved' : 'Save draft'}</button></div>}
+    </section>
+  );
+}
+
+function DraftReport({ d }: { d: Draft }) {
+  const c = useEngine(); const r = useReports(d); const [side, setSide] = useState<Side>(d.mySide);
+  const t = r[side]; const label = (s: Side) => (s === 'blue' ? 'Blue' : 'Red');
+  const [prefs] = useStore('prefs'); const win = whole(winChance(c, d, prefs.rank)), gap = win.blue - win.red;
+  return (
+    <>
       <div class="score"><div class="blue"><b>{r.blue.grade}</b><span class="num">{r.blue.rating}</span></div><p><strong>{Math.abs(gap) <= 4 ? 'A close draft' : `${label(gap > 0 ? 'blue' : 'red')} has the ${Math.abs(gap) > 24 ? 'clearly ' : ''}better draft`}</strong><span class="muted">Estimated {Math.max(win.blue, win.red)}% to {Math.min(win.blue, win.red)}% from the draft alone. Execution decides matches.</span></p><div class="red"><b>{r.red.grade}</b><span class="num">{r.red.rating}</span></div></div>
-      <div class="actions"><button type="button" class="btn" aria-pressed={saved} onClick={save}><Icon name="saved" fill={saved} />{saved ? 'Draft saved' : 'Save draft'}</button></div>
-      <h2>Early, mid and late</h2><Stages d={d} />
       <h2>Team comparison</h2><Metrics {...r} />
       <Segments label="Team" value={side} onChange={setSide} options={(['blue', 'red'] as Side[]).map((s) => [s, `${label(s)}${s === d.mySide ? ' (you)' : ''}`])} />
-      <h2>Game plan</h2><dl class="plan">{t.plan.map((p) => <div key={p.phase}><dt>{p.phase}</dt><dd>{p.text}</dd></div>)}</dl>
       <div class="twocol">
         <div><h2>Strengths</h2><ul class="plain">{t.strengths.length ? t.strengths.map((s) => <li key={s}>{s}</li>) : <li>No area stands clearly above average.</li>}</ul></div>
         <div><h2>Weaknesses</h2><ul class="plain">{t.weaknesses.length ? t.weaknesses.map((s) => <li key={s}>{s}</li>) : <li>No clear gap in this line-up.</li>}</ul></div>
@@ -55,6 +71,6 @@ export function Report({ d }: { d: Draft }) {
       <h2>How the rating works</h2>
       <table class="parts"><tbody><tr><th scope="row">Average draft<small>Every team starts here.</small></th><td class="num">50</td></tr>{t.parts.map((p) => <tr key={p.label}><th scope="row">{p.label}<small>{p.note}</small></th><td class="num">{p.points > 0 ? '+' : ''}{p.points}</td></tr>)}<tr class="total"><th scope="row">{label(side)} rating</th><td class="num">{t.rating}</td></tr></tbody></table>
       <p class="muted">The weights are this app's own. The rating scores the draft itself. The win estimate above compares both teams. <BasisTag basis="estimate" /></p>
-    </section>
+    </>
   );
 }

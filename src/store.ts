@@ -3,9 +3,10 @@ import type { Rank } from './types';
 import type { Draft } from './engine/draft';
 import type { FullBuild } from './engine/builds';
 import type { Played } from './engine/record';
+import type { Review } from './engine/review';
 
 export interface Prefs { rank: Rank; favourites: number[] }
-export interface SavedDraft extends Played { draft: Draft; savedAt: number; name: string; patch: string }
+export interface SavedDraft extends Played { review?: Review; draft: Draft; savedAt: number; name: string; patch: string }
 export interface SavedBuild { id: string; hero: number; build: FullBuild; savedAt: number; patch: string; against: number[] }
 interface Shape { prefs: Prefs; draft: Draft | null; drafts: SavedDraft[]; builds: SavedBuild[] }
 
