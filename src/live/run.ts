@@ -61,7 +61,7 @@ export function startTracking(c: Context) {
       if (jpeg) {
         if (!next.note) update({ ...next, note: 'Getting ready' });
         const a = await look(jpeg, tracker.wantsNames(get('draft')));
-        names = a.names; next.error = ''; next.ms = a.ms; next.note = `Checked ${a.size}, ${(a.ms / 1000).toFixed(1)} s${own ? ', page' : ''}`; next.black = a.black; next.wide = a.wide; last = a.reading; next.seen = count(last); next.hidden = last?.enemy.hidden?.filter(Boolean).length ?? 0;
+        names = a.names; next.error = ''; next.ms = a.ms; next.note = `Checked ${a.size}, ${(a.ms / 1000).toFixed(1)} s${own ? ', page' : ''}`; next.black = a.black; next.wide = a.wide; last = a.reading; next.seen = count(last) || (last?.mates?.heroes.flat().length ?? 0); next.hidden = last?.enemy.hidden?.filter(Boolean).length ?? 0;
         // A reader that never finds anything may be broken without knowing it. The page's own way is slower but proven.
         if (next.seen || !next.wide) empty = 0; else if (!own && ++empty >= 12) giveUp();
       }

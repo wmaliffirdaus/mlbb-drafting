@@ -15,6 +15,7 @@ import { METRICS, analyseTeam } from '../src/engine/analysis';
 import { trackRecord } from '../src/engine/record';
 import { EVEN, percent, stageReport, stageSummary } from '../src/engine/stages';
 import { bestPicks, whole, winChance, winWith } from '../src/engine/winrate';
+import { bestSquads } from '../src/engine/squad';
 
 const data = JSON.parse(readFileSync('public/data/mlbb.json', 'utf8')) as Bundle;
 const c = new Context(data);
@@ -172,4 +173,20 @@ describe('early, mid and late', () => {
       expect(plan.find((x) => x.phase === 'Early')!.text.startsWith('You are the stronger')).toBe(p[0]! > EVEN); expect(plan.find((x) => x.phase === 'Late')!.text.startsWith('Try to finish')).toBe(p[2]! < -EVEN); }
     expect(turns).toBeGreaterThan(0);
   });
+});
+
+describe('team line-ups', () => {
+  const id = (n: string) => data.heroes.find((h) => h.name === n)!.id;
+  const team = ([['mid', 'Cecilion,Lunox,Xavier'], ['roam', 'Kalea,Hylos,Kaja'], ['exp', 'Aldous,Benedetta,Dyrroth'], ['jungle', 'Leomord,Lukas,Suyou'], ['gold', 'Lesley']] as const).map(([lane, h]) => ({ lane, heroes: h.split(',').map(id) }));
+  const start = { ...newDraft('legend', 'blue', false), team, me: 1 };
+  const at = (kind: 'pick' | 'ban', side: 'blue' | 'red', hero: number, d: Draft): Draft => { const i = stepsOf(d).findIndex((s, k) => s.kind === kind && s.side === side && !d.slots[k]); const slots = Array.from({ length: Math.max(d.slots.length, i + 1) }, (_, k) => d.slots[k] ?? 0); slots[i] = hero; return { ...d, slots }; };
+  it('uses each player\'s own heroes in their own lane, best first', () => {
+    const s = bestSquads(c, start, 'mythic'); expect(s).toHaveLength(3); expect(s.map((x) => x.win)).toEqual(s.map((x) => x.win).sort((a, b) => b - a));
+    for (const x of s) { expect(new Set(x.members.map((m) => m.hero)).size).toBe(5); for (const m of x.members) { expect(team[m.row]!.heroes).toContain(m.hero); expect(m.lane).toBe(team[m.row]!.lane); } }
+  });
+  it('drops banned heroes, keeps picks and suggests one when a player has none left', () => {
+    let d = at('ban', 'red', id('Lesley'), start); d = at('pick', 'blue', id('Alice'), d); d = at('pick', 'red', id('Kalea'), d);
+    for (const x of bestSquads(c, d, 'mythic')) { const by = (r: number) => x.members.find((m) => m.row === r)!; expect(by(0)).toMatchObject({ hero: id('Alice'), locked: true }); expect(by(4).own).toBe(false); expect(c.hero(by(4).hero).lanes).toContain('gold'); expect(x.members.map((m) => m.hero)).not.toContain(id('Kalea')); }
+  });
+  it('says nothing without a team', () => expect(bestSquads(c, newDraft('legend', 'blue', false), 'mythic')).toEqual([]));
 });

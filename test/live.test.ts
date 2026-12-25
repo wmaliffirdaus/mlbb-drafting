@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Bundle } from '../src/types';
-import { choose, chosen, current, isDone, newDraft, picks, type Draft } from '../src/engine/draft';
+import { choose, chosen, current, isDone, newDraft, picks, stepsOf, type Draft } from '../src/engine/draft';
 import { readNames, readScreen, type Memo, type Names, type Reading, type Refs } from '../src/live/layout';
 import { refsFrom } from '../src/live/sheet';
 import { makeRef, matchAt, matchName, matchPick, sample, sure, sureName, surePick, type Pixels, type Ref } from '../src/live/match';
 import { Tracker, swapSide } from '../src/live/track';
+import { readMates, type Mates } from '../src/live/team';
 
 const data = JSON.parse(readFileSync('public/data/mlbb.json', 'utf8')) as Bundle;
 const px = async (s: sharp.Sharp): Promise<Pixels> => { const { data: d, info } = await s.ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return { data: d, width: info.width, height: info.height }; };
@@ -212,4 +213,35 @@ type Marks = { empty?: number[]; lit?: number[]; locked?: number; waiting?: numb
     expect(picks(d, 'blue').sort()).toEqual([10, 11, 13, 14, 3]); expect(chosen(d, 'blue', 'ban').map((x) => x.hero)).toEqual([1, 2, 0, 4]);
   });
   it('does not touch the draft when the loading screen belongs to another match', () => { const t = new Tracker(1), d = feed(t, null, reading(...B, [10, 11], [20, 21]), 5), n: Names = { top: [30, 31, 32, 33, 34], bottom: [35, 36, 37, 38, 39] }; t.confirm(d, n); expect(t.confirm(d, n)).toBe(d); });
+});
+
+describe('our own team', { timeout: 40_000 }, () => {
+  const refsAll = async () => refsFrom(await px(sharp('src/live/reader.webp')), data.heroes.map((h) => h.id)), nm = (id: number) => data.heroes.find((h) => h.id === id)!.name, id = (n: string) => data.heroes.find((h) => h.name === n)!.id;
+  const none = (): Reading => ({ mine: { bans: [], picks: [] }, enemy: { bans: [], picks: [] } });
+  const POOLS = [['Cecilion', 'Lunox', 'Xavier'], ['Kalea', 'Hylos', 'Kaja'], ['Aldous', 'Benedetta', 'Dyrroth'], ['Leomord', 'Lukas', 'Suyou'], ['Lesley']];
+  it('reads lanes, often played heroes and our own row at several sizes', async () => {
+    const all = await refsAll();
+    for (const [h, quality] of [[719, 75], [640, 70], [1080, 80]] as const) {
+      const m = readMates(await px(sharp(await sharp('test/fixtures/legend-pools.webp').resize({ height: h }).jpeg({ quality }).toBuffer())), all.heads, false);
+      expect(m?.lanes).toEqual(['mid', 'roam', 'exp', 'jungle', 'gold']); expect(m?.heroes.map((x) => x.map(nm))).toEqual(POOLS); expect(m?.me).toBe(1);
+    }
+  });
+  it('sees no team on other screens', async () => {
+    const all = await refsAll();
+    for (const f of ['loading', 'legend-full', 'legend-skins']) expect(readMates(await px(sharp(`test/fixtures/${f}.webp`)), all.heads, false)).toBe(null);
+  });
+  const mates = (over: Partial<Mates> = {}): Mates => ({ lanes: ['mid', 'roam', 'exp', 'jungle', 'gold'], heroes: POOLS.map((p) => p.map(id)), open: [true, true, true, true, true], me: 1, ...over });
+  it('opens the draft from the team, keeps pools after a pick and sets the lane of each pick', () => {
+    const t = new Tracker(); let d: Draft | null = null; const see = (r: Reading) => { for (let i = 0; i < 4; i++) d = t.update(d, r); return d!; };
+    const first = see({ ...none(), mates: mates() }); expect(first.team?.[0]).toEqual({ lane: 'mid', heroes: POOLS[0]!.map(id) }); expect(first.me).toBe(1);
+    const next = see({ mine: { bans: [], picks: [id('Alice')] }, enemy: { bans: [], picks: [] }, mates: mates({ lanes: [null, 'roam', 'exp', 'jungle', 'gold'], heroes: [[], ...POOLS.slice(1).map((p) => p.map(id))], open: [false, true, true, true, true] }) });
+    expect(next.id).toBe(first.id); expect(next.team?.[0]?.heroes).toHaveLength(3); expect(next.lanes[id('Alice')]).toBe('mid');
+    // A new team without heroes after a finished draft is a new match.
+    const full: Draft = { ...next, slots: stepsFor(next) }; d = full; expect(see({ ...none(), mates: mates() }).id).not.toBe(full.id);
+  });
+  const stepsFor = (d: Draft) => stepsOf(d).map((s, i) => (s.kind === 'ban' ? 0 : data.heroes[i]!.id));
+  it('keeps a lane that was chosen by hand', () => {
+    const t = new Tracker(); let d: Draft | null = null; const a = id('Alice'), r: Reading = { mine: { bans: [], picks: [a] }, enemy: { bans: [], picks: [] }, mates: mates() };
+    for (let i = 0; i < 4; i++) d = t.update(d, r); expect(d!.lanes[a]).toBe('mid'); d = { ...d!, lanes: { [a]: 'exp' } }; for (let i = 0; i < 4; i++) d = t.update(d, r); expect(d!.lanes[a]).toBe('exp');
+  });
 });

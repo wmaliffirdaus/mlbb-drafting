@@ -1,5 +1,6 @@
 import { count, readNames, readScreen, type Memo, type Names, type Reading, type Refs } from './layout';
 import type { Pixels } from './match';
+import { readMates, type IconMemo } from './team';
 import { refsFrom } from './sheet';
 
 /** Heroes in data order, and the address of the image that holds all their pictures. */
@@ -28,7 +29,7 @@ function isBlack(p: Pixels) { for (let i = 0; i < p.data.length; i += 4 * 97) if
 
 /** Finds heroes in captured pictures. Works in a worker or on the page. */
 export class Reader {
-  private refs: Promise<Refs> | null = null; private memo: Memo = new Map();
+  private refs: Promise<Refs> | null = null; private memo: Memo = new Map(); private icons: IconMemo = new Map();
   constructor(private readonly heroes: Heroes) {}
   private load() {
     return (this.refs ??= fromUrl(this.heroes.sheet).then((p) => refsFrom(p, this.heroes.ids)).catch((e) => { this.refs = null; throw new Error(`hero pictures did not load (${e})`); }));
@@ -36,6 +37,7 @@ export class Reader {
   async read(jpeg: string, names: boolean): Promise<Answer> {
     const refs = await this.load(), t = performance.now(), p = await fromJpeg(jpeg), black = isBlack(p), wide = p.width > p.height;
     const reading = wide && !black ? readScreen(p, refs, this.memo, page ? 250 : 1200) : null;
+    if (reading) { const mates = readMates(p, refs.heads, count(reading) >= 2, this.icons); if (mates) reading.mates = mates; }
     return { black, wide, reading, names: names && reading && count(reading) < 2 ? readNames(p, refs) : null, ms: Math.round(performance.now() - t), size: `${p.width}x${p.height}` };
   }
 }

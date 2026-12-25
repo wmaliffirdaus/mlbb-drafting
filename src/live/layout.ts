@@ -1,3 +1,4 @@
+import type { Mates } from './team';
 import { NAME_SLACK, alike, dot, matchAt, matchName, matchPick, contrast, normal, sample, sure, sureName, surePick, type Grid, type NameRef, type Pixels, type PickRef, type Ref } from './match';
 
 /**
@@ -25,7 +26,7 @@ export interface TeamReading {
   changed?: boolean[];
 }
 /** The player's own team is always on the left. */
-export interface Reading { mine: TeamReading; enemy: TeamReading }
+export interface Reading { mine: TeamReading; enemy: TeamReading; /** Lanes and often played heroes of our own players. */ mates?: Mates }
 export interface Refs { heads: Ref[]; art: PickRef[]; names: NameRef[] }
 
 /** Remembers each pick slot, because most of them look the same from one picture to the next. */

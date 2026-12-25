@@ -7,6 +7,7 @@ import { metaTable } from '../engine/meta';
 import { percent, stageReport } from '../engine/stages';
 import { CLEAR, whole, winChance, type BestPick, type Risk } from '../engine/winrate';
 import { useStore } from '../store';
+import { playerName } from './squad';
 import { BasisTag, Portrait, Reasons, TierTag, img, laneText, pct, useEngine } from './parts';
 
 const RISK: Record<Risk, string> = { low: 'Low risk', some: 'Some risk', high: 'High risk' };
@@ -22,7 +23,7 @@ function story(a: BestPick['against'][number]) {
 }
 
 /** Everything behind one recommendation. */
-function Details({ d, s }: { d: Draft; s: BestPick }) {
+function Details({ d, s, who }: { d: Draft; s: BestPick; /** Our players who often play this hero. */ who: string[] }) {
   const c = useEngine(); const [prefs] = useStore('prefs'); const h = c.hero(s.id), me = d.mySide, enemy = picks(d, other(me)), mine = picks(d, me);
   const { stages, lane, mates, items, setup } = useMemo(() => {
     const after = withPick(d, me, s.id), lane = assignLanes(c, picks(after, me), after.lanes).lanes.get(s.id)!, build = buildsFor(c, s.id, h.lanes.includes(lane) ? lane : undefined)[0];
@@ -35,6 +36,7 @@ function Details({ d, s }: { d: Draft; s: BestPick }) {
     <div class="details">
       <dl class="four">{parts.map(([name, v]) => <div key={name}><dt>{name}</dt><dd class={`num ${tone(v)}`}>{signed(v)}</dd></div>)}</dl>
       <p class="muted">What this hero adds. One point is about 1% win chance. <BasisTag basis="estimate" /></p>
+      {who.length > 0 && <p>{list(who)} often {who.length > 1 || who[0] === 'You' ? 'play' : 'plays'} this hero.</p>}
       {!s.fits && <p class="neg">Not usually played in a lane you still need.</p>}
       {s.countered && <p class="neg">Loses to this enemy team overall, so other heroes come first.</p>}
       {s.against.length > 0 && <><h3>Against their team</h3><ul class="versus">{s.against.map((a) => { const [word, cls] = verdict(a.points); return (
@@ -61,14 +63,14 @@ export function BestList({ d, rows, selected, onPick }: { d: Draft; rows: BestPi
   const c = useEngine(); const [prefs] = useStore('prefs'); const table = metaTable(c, prefs.rank); const [open, setOpen] = useState(0);
   const now = whole(winChance(c, d, prefs.rank))[d.mySide];
   return <ol class="suggestions best" aria-label="Best picks">{rows.map((s, i) => {
-    const h = c.hero(s.id), on = onPick ? selected.includes(s.id) : open === s.id, after = Math.round(s.win * 100), line = s.against.some((a) => Math.abs(a.points) >= CLEAR);
+    const h = c.hero(s.id), on = onPick ? selected.includes(s.id) : open === s.id, after = Math.round(s.win * 100), line = s.against.some((a) => Math.abs(a.points) >= CLEAR), who = (d.team ?? []).flatMap((t, r) => (t.heroes.includes(s.id) ? [playerName(d, r)] : []));
     return <li key={s.id}>
       <button type="button" data-hero={s.id} aria-pressed={onPick ? on : undefined} aria-expanded={on} onClick={() => (onPick ? onPick(s.id) : setOpen(on ? 0 : s.id))}><Portrait hero={h} size={56} /><span class="sbody">
-        <span class="shead"><strong>{h.name}</strong><TierTag tier={table.get(h.id)?.tier} />{i === 0 && s.fits && !s.countered && s.risk !== 'high' && <span class="top">Best</span>}<span class="muted">{laneText(h)}</span><b class={`after num ${after > now ? 'pos' : ''}`}><span class="sr">Win estimate after this pick: </span>{after}%</b></span>
+        <span class="shead"><strong>{h.name}</strong><TierTag tier={table.get(h.id)?.tier} />{i === 0 && s.fits && !s.countered && s.risk !== 'high' && <span class="top">Best</span>}{who.length > 0 && <span class="who">{who.includes('You') ? 'Yours' : 'Team'}</span>}<span class="muted">{laneText(h)}</span><b class={`after num ${after > now ? 'pos' : ''}`}><span class="sr">Win estimate after this pick: </span>{after}%</b></span>
         {line ? <Matchline s={s} /> : <Reasons items={s.reasons.slice(0, 1)} />}
         <span class={`risk ${s.risk}`}><b>{RISK[s.risk]}</b>{on && s.caution && <span> {s.caution.text}</span>}</span>
       </span></button>
-      {on && <Details d={d} s={s} />}
+      {on && <Details d={d} s={s} who={who} />}
     </li>;
   })}</ol>;
 }

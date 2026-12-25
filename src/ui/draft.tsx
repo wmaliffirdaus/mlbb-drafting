@@ -10,10 +10,12 @@ import { metaTable } from '../engine/meta';
 import { bestPicks } from '../engine/winrate';
 import { BestList } from './best';
 import { Compare, Report } from './report';
+import { SquadStrip, TeamView, hasTeam } from './squad';
 import { WinBar } from './winbar';
 import { LivePanel } from '../live/panel';
 import { screen, useLive } from '../live/run';
 
+type View = 'coach' | 'heroes' | 'teams' | 'squad';
 const SIDE: Record<Side, string> = { blue: 'Blue', red: 'Red' };
 
 function Setup({ onStart }: { onStart: (d: Draft) => void }) {
@@ -24,7 +26,7 @@ function Setup({ onStart }: { onStart: (d: Draft) => void }) {
     <main class="page setup-page">
       <h1>{on ? 'Ready for your draft' : 'New draft'}</h1>
       <LivePanel />
-      <p class="lead">{on ? 'Open your draft in Mobile Legends. It appears here after the first two bans.' : 'Tap Start and share your screen. The app then follows your draft for you.'}</p>
+      <p class="lead">{on ? 'Open your draft in Mobile Legends. It appears here as soon as your team is on screen.' : 'Tap Start and share your screen. The app then follows your draft for you.'}</p>
       <dl class="autolist"><div><dt>Draft mode</dt><dd>Set from the number of bans</dd></div><div><dt>Your side</dt><dd>Set at the first pick</dd></div><div><dt>Enemy choices</dt><dd>Read from the screen</dd></div></dl>
       <button type="button" class="btn wide" onClick={() => setManual(true)}>Set up by hand or practise</button>
       <Version />
@@ -95,7 +97,7 @@ function Coach({ d, side, kind, selected, onPick, f }: { d: Draft; side: Side; k
 
 export function DraftPage() {
   const c = useEngine(); const [d, setD] = useStore('draft'); const [prefs] = useStore('prefs');
-  const [view, setView] = useState<'coach' | 'heroes' | 'teams'>('coach'); const [selected, setSelected] = useState<number[]>([]);
+  const [view, setView] = useState<View>('coach'); const [selected, setSelected] = useState<number[]>([]);
   const [editing, setEditing] = useState<number | null>(null); const [sheet, setSheet] = useState<number | null>(null); const [confirmReset, setConfirmReset] = useState(false);
   const f = useFilters();
   const live = useLive(), watching = live.on && !!d && !d.practice;
@@ -124,9 +126,10 @@ export function DraftPage() {
   const back = () => { let x = undo(d); while (x.practice && x.slots.length && current(x)!.side !== x.mySide) x = undo(x); setSelected([]); setD(x); };
   const commit = (ids: number[]) => {
     setD(editing !== null ? replace(d, editing, ids[0]!) : ids.reduce(choose, d));
-    setSelected([]); setEditing(null); setView(editing !== null && !step ? 'coach' : view === 'teams' ? 'coach' : view); if (turn?.kind === 'pick') f.set({ lane: '' }); f.set({ q: '' });
+    setSelected([]); setEditing(null); setView((editing !== null && !step) || view === 'teams' || view === 'squad' ? 'coach' : view); if (turn?.kind === 'pick') f.set({ lane: '' }); f.set({ q: '' });
     if (scrollY > 0) scrollTo(0, 0);
   };
+  const team = hasTeam(d), shown = view === 'squad' && !team ? 'coach' : view;
   const done = isDone(d) && editing === null; const verb = turn?.kind === 'ban' ? 'Ban' : 'Pick';
   // While editing, advise as if that slot were still open.
   const seen = editing !== null ? { ...d, slots: d.slots.map((s, i) => (i === editing ? 0 : s)) } : seenBy(d);
@@ -148,10 +151,12 @@ export function DraftPage() {
       <div class="panel">
         <LivePanel />
         {done ? <Report d={d} /> : <>
-          <div class="viewrow"><Segments label="View" value={view} onChange={setView} options={[['coach', 'Coach'], ['heroes', 'All heroes'], ['teams', 'Compare']]} />
+          <div class="viewrow"><Segments label="View" value={shown} onChange={setView} options={[['coach', 'Coach'], ['heroes', team ? 'Heroes' : 'All heroes'], ...(team ? [['squad', 'Team'] as [View, string]] : []), ['teams', 'Compare']]} />
             <Pop class="right more" label="Other pages" button={<Icon name="more" />}>{() => <nav class="morelinks" aria-label="Other pages"><a href="#/heroes">Hero database</a><a href="#/meta">Meta</a><a href="#/saved">Saved</a></nav>}</Pop></div>
-          {view === 'coach' && <FilterBar f={f} />}
-          {view === 'coach' && turn && <Coach d={seen} side={turn.side} kind={turn.kind} f={f} selected={selected} onPick={toggle} />}
+          {shown === 'coach' && team && editing === null && <SquadStrip d={d} onOpen={() => setView('squad')} />}
+          {shown === 'squad' && <TeamView d={d} />}
+          {shown === 'coach' && <FilterBar f={f} />}
+          {shown === 'coach' && turn && <Coach d={seen} side={turn.side} kind={turn.kind} f={f} selected={selected} onPick={toggle} />}
           {view === 'heroes' && <HeroGrid f={f} gone={gone} used={blind ? gone : taken(d)} selected={selected} onPick={toggle} />}
           {view === 'teams' && <Compare d={d} />}
         </>}

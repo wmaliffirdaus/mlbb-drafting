@@ -20,20 +20,20 @@ const JUDGED = 0.25;
 const LIKELY = 5;
 
 /** Points above 50% this patch. Rarely picked heroes count for less. */
-function strength(c: Context, id: number, rank: Rank) {
+export function strength(c: Context, id: number, rank: Rank) {
   const m = metaTable(c, rank).get(id);
   return m ? (m.win - 0.5) * 100 * (m.pick / (m.pick + 0.0015)) : 0;
 }
 const versus = (e: Edge) => (e.measured ?? 0) + JUDGED * (e.points - (e.measured ?? 0));
-const duel = (c: Context, a: number, b: number) => versus(edge(c, a, b));
-function duo(c: Context, a: number, b: number) {
+export const duel = (c: Context, a: number, b: number) => versus(edge(c, a, b));
+export function duo(c: Context, a: number, b: number) {
   const p = pairing(c, a, b), m = Math.max(-5, p.measured ?? 0);
   return Math.max(-3, m) + JUDGED * (p.points - m);
 }
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
 
 /** Points lost to gaps in the line-up. Gaps count for more as fewer picks are left to fix them. */
-function shape(c: Context, team: number[], lanes: Draft['lanes']) {
+export function shape(c: Context, team: number[], lanes: Draft['lanes']) {
   const hs = team.map((i) => c.hero(i)); let p = -5 * assignLanes(c, team, lanes).offRole.length;
   if (team.length >= 3) {
     const late = (team.length - 2) / 3;

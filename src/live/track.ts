@@ -1,6 +1,8 @@
-import type { Side } from '../types';
-import { isDone, modeOf, newDraft, other, stepsOf, type Draft, type ModeId, type Step } from '../engine/draft';
+import type { Lane, Side } from '../types';
+import { chosen, isDone, modeOf, newDraft, other, picks, stepsOf, type Draft, type Mate, type ModeId, type Step } from '../engine/draft';
+import { LANES } from '../engine/context';
 import type { Names, Reading, TeamReading } from './layout';
+import type { Mates } from './team';
 
 const BAN_MODES: [number, ModeId][] = [[3, 'epic'], [4, 'legend'], [5, 'mythic']];
 const banCount = (m: ModeId) => modeOf(m).steps.filter((s) => s.kind === 'ban').length / 2;
@@ -24,7 +26,9 @@ export class Tracker {
   private votes = new Map<string, Side>();
   /** How long each lit turn pointed to a side. These beat counting heroes. */
   private turns = new Map<string, { side: Side; n: number }>();
-  private lastSeen = 0; private lastNames = '';
+  private lastSeen = 0; private lastNames = ''; private lastMates = '';
+  /** Lanes this tracker set, so it never overwrites one chosen by hand. */
+  private laneOf = new Map<number, Lane>();
   /** The loading screen has confirmed this line-up. */
   final = false;
   /** Set once the player has swapped sides by hand. */
@@ -37,19 +41,37 @@ export class Tracker {
   update(d: Draft | null, r: Reading): Draft | null {
     const seen = this.steady(r), bans = [...seen.mine.bans, ...seen.enemy.bans].filter((x): x is number => x !== null);
     if (d?.practice) return d;
-    if (!d || this.isNewMatch(d, seen)) {
-      // Two sure bans in the right places do not happen on any other screen.
-      if (bans.length < 2) return d;
+    const key = r.mates ? JSON.stringify(r.mates) : '', mates = key && key === this.lastMates ? r.mates! : null; this.lastMates = key;
+    const fresh = !!mates && this.newTeam(d, mates);
+    if (!d || fresh || this.isNewMatch(d, seen)) {
+      // Our players with their lanes, or two sure bans in the right places, do not appear on any other screen.
+      if (!fresh && bans.length < 2) return d;
       d = newDraft(this.startMode, 'blue', false); this.begin(d.id);
     }
     if (d.id !== this.draftId) { this.begin(d.id); }
     if (bans.length >= 2) this.lastSeen = Date.now();
     const mode = this.modeFor(d, seen), side = this.sideFor(d, seen);
     if (mode !== d.mode || side !== d.mySide) d = reshape(d, mode, side);
-    return this.drop(this.fill(d, r), r, seen);
+    d = this.drop(this.fill(d, r), r, seen); return mates ? this.team(d, mates) : d;
   }
 
-  private begin(id: string) { this.wrote.clear(); this.votes.clear(); this.turns.clear(); this.draftId = id; this.sideFixed = this.final = false; this.lastSeen = 0; this.lastNames = ''; }
+  private begin(id: string) { this.wrote.clear(); this.votes.clear(); this.turns.clear(); this.draftId = id; this.sideFixed = this.final = false; this.lastSeen = 0; this.lastNames = ''; this.laneOf.clear(); }
+  /** Several players without a hero cannot belong to a draft where most of our team has picked, or to other players. */
+  private newTeam(d: Draft | null, m: Mates): boolean {
+    const open = m.open.filter(Boolean).length; if (open < 3) return false; if (!d) return true;
+    const known = m.heroes.map((h, i) => [h, d.team?.[i]?.heroes ?? []] as const).filter(([a, b]) => a.length && b.length);
+    return picks(d, d.mySide).length + open >= 7 || (known.length >= 3 && known.filter(([a, b]) => a.some((x) => b.includes(x))).length <= 1);
+  }
+  /** Keeps what was read before, because the symbols disappear once a player has picked. */
+  private team(d: Draft, m: Mates): Draft {
+    const team = Array.from({ length: 5 }, (_, i): Mate => { const old = d.team?.[i], heroes = m.heroes[i]!; return { lane: m.lanes[i] ?? old?.lane ?? null, heroes: heroes.length >= (old?.heroes.length ?? 0) && heroes.length ? heroes : old?.heroes ?? [] }; });
+    // Four known lanes leave only one for the fifth player.
+    const lanes = team.map((t) => t.lane), left = LANES.filter((l) => !lanes.includes(l)), gap = lanes.indexOf(null); if (gap >= 0 && left.length === 1 && lanes.filter(Boolean).length === 4) team[gap] = { ...team[gap]!, lane: left[0]! };
+    const next: Draft = { ...d, team, me: m.me ?? d.me }, set = { ...d.lanes }, twice = (l: Lane) => team.filter((t) => t.lane === l).length > 1;
+    for (const { hero, step } of chosen(d, d.mySide, 'pick')) { const lane = team[step.n - 1]?.lane; if (hero && lane && !twice(lane) && (!set[hero] || set[hero] === this.laneOf.get(hero))) { set[hero] = lane; this.laneOf.set(hero, lane); } }
+    next.lanes = set; if (next.me === undefined) delete next.me;
+    return JSON.stringify([next.team, next.me, next.lanes]) === JSON.stringify([d.team, d.me, d.lanes]) ? d : next;
+  }
   private steady(r: Reading): Reading {
     const out: Reading = { mine: { ...r.mine, bans: [], picks: [] }, enemy: { ...r.enemy, bans: [], picks: [] } };
     for (const who of ['mine', 'enemy'] as const) for (const kind of ['bans', 'picks'] as const) r[who][kind].forEach((hero, i) => {

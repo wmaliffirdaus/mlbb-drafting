@@ -35,8 +35,11 @@ const RED_FIRST = new Map(MODES.map((m) => [m.id, m.rounds ? ranked(m.rounds, 'r
 export const stepsOf = (d: Pick<Draft, 'mode' | 'order' | 'mySide'>): Step[] =>
   (d.order ? undefined : OLD_STEPS[d.mode]) ?? (d.order === 3 && d.mySide === 'red' ? RED_FIRST.get(d.mode)! : modeOf(d.mode).steps);
 
+/** One of our players: the lane they queued for and the heroes they often play, as shown on the draft screen. */
+export interface Mate { lane: Lane | null; heroes: number[] }
+
 /** A hero id, or 0 for a skipped ban. Slots line up with the mode's steps. */
-export interface Draft { id: string; mode: ModeId; mySide: Side; practice: boolean; slots: number[]; lanes: Record<number, Lane>; startedAt: number; /** 3 = ranked bans in blind rounds, own team first. 2 = same, blue first. Missing = one at a time. */ order?: 2 | 3 }
+export interface Draft { id: string; mode: ModeId; mySide: Side; practice: boolean; slots: number[]; lanes: Record<number, Lane>; startedAt: number; /** Our five players from top to bottom. Player 1 makes pick 1. */ team?: Mate[]; /** Which of them holds this phone. */ me?: number; /** 3 = ranked bans in blind rounds, own team first. 2 = same, blue first. Missing = one at a time. */ order?: 2 | 3 }
 
 export const newDraft = (mode: ModeId, mySide: Side, practice: boolean): Draft => ({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, mode, mySide, practice, slots: [], lanes: {}, startedAt: Date.now(), order: 3 });
 /**
