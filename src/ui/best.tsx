@@ -63,10 +63,10 @@ export function BestList({ d, rows, selected, onPick }: { d: Draft; rows: BestPi
   const c = useEngine(); const [prefs] = useStore('prefs'); const table = metaTable(c, prefs.rank); const [open, setOpen] = useState(0);
   const now = whole(winChance(c, d, prefs.rank))[d.mySide];
   return <ol class="suggestions best" aria-label="Best picks">{rows.map((s, i) => {
-    const h = c.hero(s.id), on = onPick ? selected.includes(s.id) : open === s.id, after = Math.round(s.win * 100), line = s.against.some((a) => Math.abs(a.points) >= CLEAR), who = (d.team ?? []).flatMap((t, r) => (t.heroes.includes(s.id) ? [playerName(d, r)] : []));
+    const h = c.hero(s.id), on = onPick ? selected.includes(s.id) : open === s.id, after = Math.round(s.win * 100), line = s.against.some((a) => Math.abs(a.points) >= CLEAR), top = i === 0 && s.fits && !s.countered && s.risk !== 'high', who = (d.team ?? []).flatMap((t, r) => (t.heroes.includes(s.id) ? [playerName(d, r)] : []));
     return <li key={s.id}>
-      <button type="button" data-hero={s.id} aria-pressed={onPick ? on : undefined} aria-expanded={on} onClick={() => (onPick ? onPick(s.id) : setOpen(on ? 0 : s.id))}><Portrait hero={h} size={56} /><span class="sbody">
-        <span class="shead"><strong>{h.name}</strong><TierTag tier={table.get(h.id)?.tier} />{i === 0 && s.fits && !s.countered && s.risk !== 'high' && <span class="top">Best</span>}{who.length > 0 && <span class="who">{who.includes('You') ? 'Yours' : 'Team'}</span>}<span class="muted">{laneText(h)}</span><b class={`after num ${after > now ? 'pos' : ''}`}><span class="sr">Win estimate after this pick: </span>{after}%</b></span>
+      <button type="button" data-hero={s.id} aria-pressed={onPick ? on : undefined} aria-expanded={on} onClick={() => (onPick ? onPick(s.id) : setOpen(on ? 0 : s.id))}><Portrait hero={h} size={56} class={who.includes('You') ? 'me' : ''} /><span class="sbody">
+        <span class="shead"><strong>{h.name}</strong><TierTag tier={table.get(h.id)?.tier} />{/* one label at most: two do not fit in a small window */}{top ? <span class="top">Best</span> : who.length > 0 && <span class="who">{who.includes('You') ? 'Yours' : 'Team'}</span>}<span class="muted">{laneText(h)}</span><b class={`after num ${after > now ? 'pos' : ''}`}><span class="sr">Win estimate after this pick: </span>{after}%</b></span>
         {line ? <Matchline s={s} /> : <Reasons items={s.reasons.slice(0, 1)} />}
         <span class={`risk ${s.risk}`}><b>{RISK[s.risk]}</b>{on && s.caution && <span> {s.caution.text}</span>}</span>
       </span></button>
