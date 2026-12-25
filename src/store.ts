@@ -40,6 +40,6 @@ export function dropUnknown(known: (id: number) => boolean) {
 export function useRoute(): string[] {
   const read = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   const [r, setR] = useState(read);
-  useEffect(() => { const f = () => { setR(read()); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  useEffect(() => { const f = () => { setR(read()); }; addEventListener('hashchange', f); /* the address may have changed before we listened */ f(); return () => removeEventListener('hashchange', f); }, []);
   return r;
 }

@@ -44,7 +44,7 @@ export function Report({ d }: { d: Draft }) {
   const save = () => setDrafts(saved ? drafts.filter((x) => x.draft.id !== d.id) : [savedFrom(c, d, prefs.rank), ...drafts]);
   return (
     <section class="report">
-      <Segments label="After the draft" value={d.practice && tab === 'review' ? 'plan' : tab} onChange={setTab} options={[['plan', 'Match plan'], ...(d.practice ? [] : [['review', 'After match'] as [Tab, string]]), ['report', 'Draft report']]} />
+      <Segments label="After the draft" value={d.practice && tab === 'review' ? 'plan' : tab} onChange={setTab} options={[['plan', 'Plan'], ...(d.practice ? [] : [['review', 'Review'] as [Tab, string]]), ['report', 'Report']]} />
       {tab === 'review' && !d.practice ? <AfterMatch key={d.id} d={d} /> : tab === 'report' ? <DraftReport d={d} /> : <PlanView d={d} />}
       {tab !== 'review' && <div class="actions"><button type="button" class="btn" aria-pressed={saved} onClick={save}><Icon name="saved" fill={saved} />{saved ? 'Draft saved' : 'Save draft'}</button></div>}
     </section>
